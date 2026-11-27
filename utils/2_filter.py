@@ -14,7 +14,7 @@ import rasterio
 import shapely
 import shapely.ops
 
-from common import REGIONS, layer, buildings, empty_gdf, log, region_dir
+from utils.utils_for_utils.common import REGIONS, layer, buildings, empty_gdf, log, region_dir
 
 MIN_LEN_M = 50
 STEP_M = 10

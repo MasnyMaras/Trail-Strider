@@ -8,7 +8,7 @@ import json
 import geopandas as gpd
 from shapely.geometry import mapping
 
-from common import DATA, run, log
+from utils.utils_for_utils.common import DATA, run, log
 
 src = DATA / "romania-latest.osm.pbf"
 adm = DATA / "romania_admin4.osm.pbf"

@@ -16,7 +16,7 @@ from rasterio.transform import from_origin
 from rasterio.warp import reproject, Resampling
 from rasterio.windows import Window
 
-from common import REGIONS, BASE, DATA, log, run
+from utils.utils_for_utils.common import REGIONS, BASE, DATA, log, run
 
 JAR = Path.home() / "zsd2/brouter/brouter-1.7.10/brouter-1.7.10-all.jar"
 URL = "https://copernicus-dem-30m.s3.amazonaws.com/{n}/{n}.tif"

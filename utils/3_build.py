@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 import geopandas as gpd
 
-from common import REGIONS, BASE, DATA, HIGHWAYS, TYPE_ORDER, region_dir, osm_dir, run, log
+from utils.utils_for_utils.common import REGIONS, BASE, DATA, HIGHWAYS, TYPE_ORDER, region_dir, osm_dir, run, log
 
 UTILS = Path(__file__).parent
 MIN_LEN_M = 50

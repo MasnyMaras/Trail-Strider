@@ -11,7 +11,7 @@ import pandas as pd
 import geopandas as gpd
 import shapely
 
-from common import REGIONS, layer, log, region_dir
+from utils.utils_for_utils.common import REGIONS, layer, log, region_dir
 
 MIN_LEN_M = 50
 
