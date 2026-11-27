@@ -7,6 +7,7 @@ import { ScaleControl } from "./Scale"
 import { MARTIN_URL, REGIONS, type RegionId } from "./Regions" // SEBKUC [mapa-regiony]
 import type { Coordinates, RoutePoint, RouteGeoJson, SinglePointRole } from "@/types/route"
 import type { PlaceSearchResult } from "@/api/places"
+import { INFO_LAYERS, featureInfo } from "./FeatureInfo"
 
 const REGION_SOURCE_NAMES: Record<RegionId, string> = {
     malopolskie: "województwo małopolskie",
@@ -125,6 +126,12 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
         map.addControl(new NavigationControl({ visualizePitch: true }), "top-right")
         map.addControl(new ScaleControl(), "bottom-left")
 
+        // zmiana kursora przy klikaniu na obiekt
+        for (const layerId of INFO_LAYERS) {
+            map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer" })
+            map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = "" })
+        }
+
         map.on("load", () => {
             map.resize()
             if (!map.getLayer("region-click-area")) {
@@ -149,6 +156,26 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
             if (target.closest(".maplibregl-marker") || target.closest(".maplibregl-popup")) {
                 return
             }
+            const currentPoints = pointsRef.current
+            const hasStart = currentPoints.length === 1 ? singlePointRoleRef.current === "start" : Boolean(currentPoints[0]?.coordinates)
+            const hasEnd = currentPoints.length >= 2 && Boolean(currentPoints[currentPoints.length - 1]?.coordinates)
+
+            // klikanie w nocleg albo miejsce wystrwietla okno zamiast dodac pkt dfo trasy
+            const infoLayers = INFO_LAYERS.filter((layerId) => map.getLayer(layerId))
+            const feature = infoLayers.length > 0 ? map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: infoLayers })[0] : undefined
+            if (feature && feature.geometry.type === "Point") {
+                const [featureLng, featureLat] = feature.geometry.coordinates as [number, number]
+                tempMarkerRef.current?.remove()
+                const content = featureInfo(feature)
+                const button = document.createElement("button")
+                button.className = "mt-2 w-full rounded-md bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800 transition"
+                button.textContent = !hasStart ? "Ustaw jako Start" : !hasEnd ? "Ustaw jako Cel" : "Dodaj do trasy"
+                content.append(button)
+                const popup = new Popup({ offset: 12, closeButton: false }).setLngLat([featureLng, featureLat]).setDOMContent(content).addTo(map)
+                button.addEventListener("click", () => { onAddPoint([featureLng, featureLat], !hasStart ? "start" : !hasEnd ? "end" : "middle"); popup.remove() })
+                return
+            }
+
             const lng = e.lngLat.lng
             const lat = e.lngLat.lat
             const regionFeature = map.queryRenderedFeatures(e.point, {
@@ -170,12 +197,6 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
 
             const popupNode = document.createElement("div")
             popupNode.className = "p-1 font-sans text-slate-800"
-
-            const currentPoints = pointsRef.current
-            const hasStart = currentPoints.length === 1
-                ? singlePointRoleRef.current === "start"
-                : Boolean(currentPoints[0]?.coordinates)
-            const hasEnd = currentPoints.length >= 2 && Boolean(currentPoints[currentPoints.length - 1]?.coordinates)
 
             popupNode.innerHTML = `
                 <div class="mb-2">
