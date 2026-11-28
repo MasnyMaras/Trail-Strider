@@ -320,8 +320,6 @@ export function App() {
             let result;
             const relaxedTmax = Math.max(limits.tmax * 1.6, Math.ceil(avgDayHours * 2.5), 16);
 
-            // Jeśli średnia mieści się w limicie poziomu, najpierw próbujemy ze ścisłym tmax,
-            // a w razie braku podziału automatycznie przeliczamy z rozszerzonym tmax
             if (avgDayHours * 1.15 <= limits.tmax) {
                 try {
                     result = await splitRouteByDays({ ...basePayload, tmax: limits.tmax });
@@ -358,17 +356,25 @@ export function App() {
                     `Trasa jest zbyt krótka aby wyznaczyć podział na dni. Wydłuż trasę lub zmniejsz liczbę dni.`
                 );
             }
-            setRouteError(
-                error instanceof Error
-                    ? error.message
-                    : "Nie udało się podzielić trasy na dni."
-            );
+            else {
+                setRouteError(
+                    error instanceof Error
+                        ? error.message
+                        : "Nie udało się podzielić trasy na dni."
+                );
+            }
         } finally {
             setIsRouteLoading(false);
         }
     };
 
-    const handleSaveGpx = (selectedDayIndices: number[]) => {
+    const handleSaveGpx = (selectedDayIndices: number[], baseFileName = "trasa") => {
+        const safeBaseName =
+            baseFileName
+                .trim()
+                .replace(/\.gpx$/i, "")
+                .replace(/[<>:"/\\|?*]+/g, "_") || "trasa";
+
         let gpxContent: string | undefined;
         let fileName = "trasa.gpx";
 
@@ -380,17 +386,17 @@ export function App() {
 
             if (selectedSegments.length === splitDays.length && splitGpx) {
                 gpxContent = splitGpx;
-                fileName = "trasa_cala.gpx";
+                fileName = `${safeBaseName}.gpx`;
             } else if (selectedSegments.length > 0) {
                 gpxContent = createGpxFromDays(selectedSegments);
                 fileName =
                     selectedSegments.length === 1
-                        ? `trasa_dzien_${selectedSegments[0].day}.gpx`
-                        : `trasa_dni_${selectedSegments.map((d) => d.day).join("_")}.gpx`;
+                        ? `${safeBaseName}_dzien_${selectedSegments[0].day}.gpx`
+                        : `${safeBaseName}_dni_${selectedSegments.map((d) => d.day).join("_")}.gpx`;
             }
         } else if (routeResponse) {
             gpxContent = routeResponse.gpx || createGpxFromRoute(routeResponse.route);
-            fileName = "trasa.gpx";
+            fileName = `${safeBaseName}.gpx`;
         }
 
         if (!gpxContent) {
