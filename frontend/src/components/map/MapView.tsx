@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { ScaleControl } from "./Scale"
 import { MARTIN_URL, REGIONS, type RegionId } from "./Regions" // SEBKUC [mapa-regiony]
-import type { Coordinates, RoutePoint, RouteGeoJson, SinglePointRole } from "@/types/route"
+import { DAY_COLORS, type Coordinates, type RoutePoint, type RouteGeoJson, type SinglePointRole, type ParsedDaySegment } from "@/types/route"
 import type { PlaceSearchResult } from "@/api/places"
 import { INFO_LAYERS, featureInfo } from "./FeatureInfo"
 
@@ -29,6 +29,7 @@ interface MapViewProps {
     onAddPoint: (coords: [number, number], mode: "start" | "end" | "middle") => void
     onRemovePoint: (id: string) => void
     routeGeoJson?: RouteGeoJson
+    splitDays?: ParsedDaySegment[] | null
 }
 
 // SEBKUC
@@ -43,7 +44,7 @@ interface MapViewProps {
 //     }, [points])
 
 // SEBKUC
-export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoading, singlePointRole, isAutoMode, automaticWaypoints, points, selectedPlace, onAddPoint, onRemovePoint, routeGeoJson }: MapViewProps) { // [mapa-regiony]
+export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoading, singlePointRole, isAutoMode, automaticWaypoints, points, selectedPlace, onAddPoint, onRemovePoint, routeGeoJson, splitDays }: MapViewProps) { // [mapa-regiony]
     const mapContainerRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<Map | null>(null)
     const regionRequestRef = useRef(0)
@@ -53,6 +54,7 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
     const selectedPlaceRef = useRef(selectedPlace)
     const singlePointRoleRef = useRef(singlePointRole)
     const activeMarkersRef = useRef<Marker[]>([])
+    const lodgingMarkersRef = useRef<Marker[]>([])
     const searchMarkerRef = useRef<Marker | null>(null)
     const tempMarkerRef = useRef<Marker | null>(null)
     const pointsRef = useRef(points)
@@ -409,40 +411,114 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
 
         const sourceId = "route-source"
         const layerId = "route-layer"
+        lodgingMarkersRef.current.forEach((m) => m.remove())
+        lodgingMarkersRef.current = []
+        if (splitDays && splitDays.length > 0) {
+            splitDays.forEach((dayData, index) => {
+                if (!dayData.lodging) return
 
+                const dayColor = DAY_COLORS[index % DAY_COLORS.length]
+                const el = document.createElement("div")
+                el.className = "flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-lg cursor-pointer"
+                el.style.backgroundColor = dayColor
+                el.innerText = "🛏️"
+
+                const popup = new Popup({ offset: 15 }).setHTML(`
+                    <div class="p-1 font-sans">
+                        <p class="text-[10px] font-bold uppercase tracking-wider" style="color: ${dayColor}">
+                            Nocleg po Dniu ${dayData.day}
+                        </p>
+                        <p class="text-xs font-bold text-slate-800">
+                            ${dayData.lodging.name || "Proponowany nocleg"}
+                        </p>
+                        <p class="text-[10px] font-mono text-slate-500">
+                            ${dayData.lodging.lat.toFixed(4)}, ${dayData.lodging.lon.toFixed(4)}
+                        </p>
+                    </div>
+                `)
+
+                const marker = new Marker({ element: el })
+                    .setLngLat([dayData.lodging.lon, dayData.lodging.lat])
+                    .setPopup(popup)
+                    .addTo(map)
+
+                lodgingMarkersRef.current.push(marker)
+            })
+        }
         const updateRoute = () => {
-            const data = routeGeoJson || { type: "FeatureCollection", features: [] }
-            const source = map.getSource(sourceId) as GeoJSONSource | undefined
-            if (source) {
-                source.setData(data)
+            let data: RouteGeoJson
+
+            if (splitDays && splitDays.length > 0) {
+                data = {
+                    type: "FeatureCollection",
+                    features: splitDays.flatMap((dayData, index) =>
+                        dayData.geojson.features.map((f) => ({
+                            ...f,
+                            properties: {
+                                ...f.properties,
+                                color: DAY_COLORS[index % DAY_COLORS.length],
+                            },
+                        }))
+                    ),
+                }
+            } else if (routeGeoJson) {
+                data = {
+                    type: "FeatureCollection",
+                    features: routeGeoJson.features.map((f) => ({
+                        ...f,
+                        properties: {
+                            ...f.properties,
+                            color: "#15803d",
+                        },
+                    })),
+                }
             } else {
+                data = { type: "FeatureCollection", features: [] }
+            }
+
+            const existingSource = map.getSource(sourceId) as GeoJSONSource | undefined
+            if (existingSource) {
+                existingSource.setData(data)
+            } else if (map.isStyleLoaded()) {
                 map.addSource(sourceId, {
                     type: "geojson",
-                    data: data
+                    data,
                 })
+            } else {
+                return
+            }
+
+            if (!map.getLayer(layerId)) {
                 map.addLayer({
                     id: layerId,
                     type: "line",
                     source: sourceId,
                     layout: {
                         "line-join": "round",
-                        "line-cap": "round"
+                        "line-cap": "round",
                     },
                     paint: {
-                        "line-color": "#15803d",
-                        "line-width": 4,
-                        "line-opacity": 0.8
-                    }
+                        "line-color": ["coalesce", ["get", "color"], "#15803d"],
+                        "line-width": 4.5,
+                        "line-opacity": 0.9,
+                    },
                 })
+            } else {
+                map.setPaintProperty(layerId, "line-color", ["coalesce", ["get", "color"], "#15803d"])
             }
         }
 
-        if (map.isStyleLoaded()) {
+        if (map.getSource(sourceId) || map.isStyleLoaded()) {
             updateRoute()
-        } else {
-            map.once("styledata", updateRoute)
         }
-    }, [routeGeoJson])
+
+        map.on("styledata", updateRoute)
+        map.on("load", updateRoute)
+        return () => {
+            map.off("styledata", updateRoute)
+            map.off("load", updateRoute)
+        }
+    }, [routeGeoJson, splitDays])
 
     useEffect(() => {
         const rightControls = document.querySelectorAll('.maplibregl-ctrl-top-right');

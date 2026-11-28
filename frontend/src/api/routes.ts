@@ -1,4 +1,12 @@
-import type { RouteRequest, RouteResponse } from "@/types/route"
+import type {
+    RouteRequest,
+    RouteResponse,
+    ElevationCoordinates,
+    ElevationPoint,
+    LodgingsRawResponse,
+    PlanRequest,
+    ParsedDaySegment,
+} from "@/types/route"
 
 function isRouteResponse(value: unknown): value is RouteResponse {
     if (!value || typeof value !== "object") return false
@@ -45,4 +53,106 @@ export async function calculateRoute(
     }
 
     return body
+}
+function haversineMeters(c1: ElevationCoordinates, c2: ElevationCoordinates): number {
+    const R = 6371000
+    const toRad = (deg: number) => (deg * Math.PI) / 180
+    const dLat = toRad(c2[1] - c1[1])
+    const dLon = toRad(c2[0] - c1[0])
+    const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(c1[1])) * Math.cos(toRad(c2[1])) * Math.sin(dLon / 2) ** 2
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function parseSplitResponse(raw: LodgingsRawResponse): ParsedDaySegment[] {
+    const allCoords = raw.path.features[0]?.geometry.coordinates ?? []
+    const lodgings = raw.lodgings ?? []
+    const lengths = raw.lengths ?? []
+    const times = raw.times ?? []
+
+    const splitIndices: number[] = [0]
+    let searchFrom = 0
+
+    for (const lod of lodgings) {
+        let bestIdx = searchFrom
+        let minDist = Infinity
+
+        for (let j = searchFrom; j < allCoords.length; j++) {
+            const d = Math.hypot(allCoords[j][0] - lod.lon, allCoords[j][1] - lod.lat)
+            if (d < minDist) {
+                minDist = d
+                bestIdx = j
+            }
+        }
+        splitIndices.push(bestIdx)
+        searchFrom = bestIdx
+    }
+    splitIndices.push(allCoords.length - 1)
+
+    const days: ParsedDaySegment[] = []
+
+    for (let i = 0; i < splitIndices.length - 1; i++) {
+        const startIdx = splitIndices[i]
+        const endIdx = splitIndices[i + 1]
+        const dayCoords = allCoords.slice(startIdx, endIdx + 1)
+
+        let cumDist = 0
+        const elevationProfile: ElevationPoint[] = dayCoords.map((coord, idx) => {
+            if (idx > 0) {
+                cumDist += haversineMeters(dayCoords[idx - 1], coord)
+            }
+            return {
+                distance_meters: cumDist,
+                elevation_meters: coord[2] ?? 0,
+            }
+        })
+
+        days.push({
+            day: i + 1,
+            distanceMeters: lengths[i] ?? cumDist,
+            durationHours: times[i] ?? 0,
+            lodging: lodgings[i] ?? null,
+            elevationProfile,
+            geojson: {
+                type: "FeatureCollection",
+                features: [
+                    {
+                        type: "Feature",
+                        properties: { day: i + 1 },
+                        geometry: {
+                            type: "LineString",
+                            coordinates: dayCoords,
+                        },
+                    },
+                ],
+            },
+        })
+    }
+
+    return days
+}
+
+export async function splitRouteByDays(
+    payload: PlanRequest,
+    signal?: AbortSignal
+): Promise<{ days: ParsedDaySegment[]; gpx: string; fullPath: LodgingsRawResponse["path"] }> {
+    const response = await fetch("/api/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal,
+    })
+
+    if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}))
+        throw new Error(errorBody.detail || "Nie udało się podzielić trasy na dni.")
+    }
+
+    const raw: LodgingsRawResponse = await response.json()
+    return {
+        days: parseSplitResponse(raw),
+        gpx: raw.gpx,
+        fullPath: raw.path,
+    }
 }

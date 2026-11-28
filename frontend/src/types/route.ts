@@ -51,3 +51,52 @@ export interface RouteResponse {
     estimated_duration_seconds: number
     gpx: string
 }
+export interface LodgingItem {
+    name?: string
+    lat: number
+    lon: number
+    route_km: number
+    distance_m: number
+    [key: string]: unknown
+}
+
+export interface PlanRequest {
+    path: RouteGeoJson
+    n: number
+    tmax: number
+    beta?: number
+    level: "b" | "i" | "a"
+    buffer_m?: number
+    types?: string[] | null
+}
+
+export interface LodgingsRawResponse {
+    dL: number
+    lengths: number[]
+    times: number[]
+    approx_t: number
+    target_time: number
+    total_cost: number
+    asc: number
+    desc: number
+    path: RouteGeoJson
+    gpx: string
+    lodgings: LodgingItem[]
+}
+
+export interface ParsedDaySegment {
+    day: number
+    distanceMeters: number
+    durationHours: number
+    lodging: LodgingItem | null
+    elevationProfile: ElevationPoint[]
+    geojson: RouteGeoJson
+}
+export const DAY_COLORS = [
+    "#15803d", // Dzień 1 - zielony
+    "#2563eb", // Dzień 2 - niebieski
+    "#d97706", // Dzień 3 - pomarańczowy
+    "#9333ea", // Dzień 4 - fioletowy
+    "#e11d48", // Dzień 5 - czerwony
+    "#0891b2", // Dzień 6 - cyjan
+]

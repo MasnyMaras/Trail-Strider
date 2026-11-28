@@ -1,7 +1,6 @@
 import { useEffect, useState} from "react";
-// import { ChevronLeft, ChevronRight, Download, Plus, Menu, X, Route,ChevronDown, ChevronUp } from "lucide-react"; //Route used in divide the route button, dwnld in save to gpx
-import { ChevronLeft, ChevronRight, Plus, Menu, X,ChevronDown, ChevronUp } from "lucide-react";
-import type { RoutePoint, ElevationPoint, SinglePointRole } from "@/types/route";
+import { ChevronLeft, ChevronRight, Plus, Menu, X,ChevronDown, ChevronUp, Download, Route } from "lucide-react";
+import { DAY_COLORS, type RoutePoint, type ElevationPoint, type SinglePointRole, type ParsedDaySegment } from "@/types/route";
 import type { RoutePreferences, DayStat } from "@/App";
 import ElevationProfile from "@/components/ui/elevation_profile"
 
@@ -24,6 +23,10 @@ interface SidebarProps {
     isRouteLoading: boolean;
     routeError: string | null;
     elevationProfile?: ElevationPoint[];
+    totalDistanceMeters?: number;
+    totalDurationSeconds?: number;
+    splitDays?: ParsedDaySegment[] | null;
+    routeWarning?: string | null;
 }
 
 export default function Sidebar({
@@ -37,14 +40,18 @@ export default function Sidebar({
                                 singlePointRole,
                                 isAutoMode,
                                 onAutoModeToggle,
-                                //onOpenPreferences,
-                                //onOpenSaveRoute,
-                                routePreferences,
-                                routeStats,
-                                // onCalculateRoute,
+                                onOpenPreferences,
+                                onOpenSaveRoute,
+                                //routePreferences,
+                                //routeStats,
+                                //onCalculateRoute,
                                 isRouteLoading,
                                 routeError,
                                 elevationProfile,
+                                totalDistanceMeters,
+                                totalDurationSeconds,
+                                splitDays,
+                                routeWarning,
 }: SidebarProps) {
 
 
@@ -106,6 +113,11 @@ export default function Sidebar({
                 : [...prev, index]
         );
     };
+    function formatDurationHours(hours: number): string {
+        const h = Math.floor(hours);
+        const m = Math.round((hours - h) * 60);
+        return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
     return (
         <aside
             className={`absolute right-0 top-20 bottom-20 z-20 flex w-64 flex-col rounded-l-2xl border border-white/50 bg-white/30 shadow-lg backdrop-blur-md transition-transform duration-300 ease-in-out md:right-4 md:top-20 md:bottom-15 md:w-80 md:rounded-2xl lg:w-120 ${
@@ -261,67 +273,157 @@ export default function Sidebar({
                             {routeError}
                         </p>
                     )}
-
-                    {/*<button*/}
-                    {/*    onClick={onOpenPreferences}*/}
-                    {/*    className="group relative mt-6 shrink-0 flex h-10 w-full items-center overflow-hidden rounded-full bg-white border border-white/60 text-xs font-medium text-slate-800 shadow-sm transition-colors duration-500 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-700 focus:ring-offset-2 md:h-11 md:text-sm"*/}
-                    {/*>*/}
-                    {/*    <span className="absolute left-4 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-green-700 transition-transform duration-700 ease-out group-hover:scale-[250]"></span>*/}
-                    {/*    <div className="relative z-10 flex w-full items-center justify-center gap-2 px-5 transition-all duration-500">*/}
-                    {/*        <span className="w-2 transition-all duration-500 group-hover:w-0 group-hover:-ml-2"></span>*/}
-                    {/*        <span className="transition-all duration-500">Podziel trasę</span>*/}
-                    {/*        <div className="w-0 overflow-hidden opacity-0 transition-all duration-500 group-hover:w-4 group-hover:opacity-100">*/}
-                    {/*            <Route className="h-4 w-4" />*/}
-                    {/*        </div>*/}
-                    {/*    </div>*/}
-                    {/*</button>*/}
-
+                    {routeWarning && (
+                        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2.5 text-xs font-medium text-amber-900 shadow-xs">
+                            {routeWarning}
+                        </div>
+                    )}
+                    <button
+                        onClick={onOpenPreferences}
+                        className="group relative mt-6 shrink-0 flex h-10 w-full items-center overflow-hidden rounded-full bg-white border border-white/60 text-xs font-medium text-slate-800 shadow-sm transition-colors duration-500 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-700 focus:ring-offset-2 md:h-11 md:text-sm"
+                    >
+                        <span className="absolute left-4 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-green-700 transition-transform duration-700 ease-out group-hover:scale-[250]"></span>
+                        <div className="relative z-10 flex w-full items-center justify-center gap-2 px-5 transition-all duration-500">
+                            <span className="w-2 transition-all duration-500 group-hover:w-0 group-hover:-ml-2"></span>
+                            <span className="transition-all duration-500">Podziel trasę</span>
+                            <div className="w-0 overflow-hidden opacity-0 transition-all duration-500 group-hover:w-4 group-hover:opacity-100">
+                                <Route className="h-4 w-4" />
+                            </div>
+                        </div>
+                    </button>
+                    {totalDistanceMeters !== undefined && totalDurationSeconds !== undefined && (
+                        <div className="mt-4 flex w-full shrink-0 items-center justify-around rounded-xl border border-white/60 bg-white/70 px-4 py-2.5 shadow-sm">
+                            <div className="flex flex-col items-center">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Dystans całkowity
+                                </span>
+                                <span className="text-base font-bold text-green-700">
+                                    {(totalDistanceMeters / 1000).toFixed(1)} km
+                                </span>
+                            </div>
+                            <div className="h-6 w-px bg-slate-200" />
+                            <div className="flex flex-col items-center">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Czas całkowity
+                                </span>
+                                <span className="text-base font-bold text-green-700">
+                                    {formatDurationHours(totalDurationSeconds / 3600)}
+                                </span>
+                            </div>
+                        </div>
+                    )}
                     <div className="my-4 flex min-h-[100px] w-full shrink-0 items-center justify-center rounded-xl bg-white/40 p-4 shadow-sm backdrop-blur-sm">
                         {/*<span className="text-sm font-bold text-slate-700">Wykres wysokościowy całej trasy</span>*/}
                         <ElevationProfile data={elevationProfile} />
                     </div>
 
-                    {routePreferences && routePreferences.days > 0 && (
-                        <div className="mt-2 mb-4 flex w-full flex-col gap-2 shrink-0">
-                            {Array.from({ length: routePreferences.days }).map((_, index) => {
-                                const isExpanded = expandedDays.includes(index);
-                                const backendDistance = routeStats?.[index]?.distance;
-                                const backendTime = routeStats?.[index]?.time;
-                                return (
-                                    <div key={index} className="flex w-full flex-col overflow-hidden rounded-xl border border-white/60 bg-white/60 shadow-sm backdrop-blur-sm transition-all duration-300">
+                    {/*{routePreferences && routePreferences.days > 0 && (*/}
+                    {/*    <div className="mt-2 mb-4 flex w-full flex-col gap-2 shrink-0">*/}
+                    {/*        {Array.from({ length: routePreferences.days }).map((_, index) => {*/}
+                    {/*            const isExpanded = expandedDays.includes(index);*/}
+                    {/*            const backendDistance = routeStats?.[index]?.distance;*/}
+                    {/*            const backendTime = routeStats?.[index]?.time;*/}
+                    {/*            return (*/}
+                    {/*                <div key={index} className="flex w-full flex-col overflow-hidden rounded-xl border border-white/60 bg-white/60 shadow-sm backdrop-blur-sm transition-all duration-300">*/}
 
+                    {/*                    <button*/}
+                    {/*                        onClick={() => toggleDay(index)}*/}
+                    {/*                        className="flex w-full items-center justify-between px-4 py-3 hover:bg-white/80 transition-colors focus:outline-none"*/}
+                    {/*                    >*/}
+                    {/*                        <span className="font-['Luckiest_Guy'] text-lg tracking-wide text-green-700 drop-shadow-sm">*/}
+                    {/*                            Dzień {index + 1}*/}
+                    {/*                        </span>*/}
+                    {/*                        <div className="text-slate-400 transition-transform duration-300">*/}
+                    {/*                            {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}*/}
+                    {/*                        </div>*/}
+                    {/*                    </button>*/}
+
+                    {/*                    <div className={`transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-64 opacity-100' : 'max-h-0 opacity-0'}`}>*/}
+                    {/*                        <div className="flex flex-col gap-2 px-4 pb-4 pt-1">*/}
+
+                    {/*                            <div className="flex w-full items-center justify-between px-1 text-xs md:text-[15px] font-semibold text-slate-600">*/}
+                    {/*                                <div className="flex items-center gap-1">*/}
+                    {/*                                    <span className="text-slate-400">Dystans:</span>*/}
+                    {/*                                    <span>{backendDistance !== undefined && backendDistance !== null ? `${backendDistance} km` : "X km"}</span>*/}
+                    {/*                                </div>*/}
+                    {/*                                <div className="flex items-center gap-1">*/}
+                    {/*                                    <span className="text-slate-400">Czas:</span>*/}
+                    {/*                                    <span>{backendTime ? `${backendTime} h` : "X h"}</span>*/}
+                    {/*                                </div>*/}
+                    {/*                            </div>*/}
+
+                    {/*                            <div className="flex min-h-[80px] w-full items-center justify-center rounded-lg border-2  border-slate-300 bg-white/50 p-2">*/}
+                    {/*                                <span className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">*/}
+                    {/*                                    wykres wysokosciowy dnia*/}
+                    {/*                                </span>*/}
+                    {/*                            </div>*/}
+
+                    {/*                        </div>*/}
+                    {/*                    </div>*/}
+                    {/*                </div>*/}
+                    {/*            );*/}
+                    {/*        })}*/}
+                    {/*    </div>*/}
+                    {/*)}*/}
+                    {splitDays && splitDays.length > 0 && (
+                        <div className="mt-2 mb-4 flex w-full flex-col gap-2 shrink-0">
+                            {splitDays.map((dayData, index) => {
+                                const isExpanded = expandedDays.includes(index);
+                                const dayColor = DAY_COLORS[index % DAY_COLORS.length];
+
+                                return (
+                                    <div
+                                        key={dayData.day}
+                                        className="flex w-full flex-col overflow-hidden rounded-xl border border-white/60 bg-white/60 shadow-sm backdrop-blur-sm transition-all duration-300"
+                                    >
                                         <button
                                             onClick={() => toggleDay(index)}
                                             className="flex w-full items-center justify-between px-4 py-3 hover:bg-white/80 transition-colors focus:outline-none"
                                         >
-                                            <span className="font-['Luckiest_Guy'] text-lg tracking-wide text-green-700 drop-shadow-sm">
-                                                Dzień {index + 1}
-                                            </span>
+                                            <div className="flex items-center gap-2.5">
+                                                <span
+                                                    className="h-3.5 w-3.5 shrink-0 rounded-full shadow-xs"
+                                                    style={{ backgroundColor: dayColor }}
+                                                />
+                                                <span className="font-['Luckiest_Guy'] text-lg tracking-wide text-green-700 drop-shadow-sm">
+                                                    Dzień {dayData.day}
+                                                </span>
+                                            </div>
                                             <div className="text-slate-400 transition-transform duration-300">
                                                 {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
                                             </div>
                                         </button>
 
-                                        <div className={`transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-64 opacity-100' : 'max-h-0 opacity-0'}`}>
-                                            <div className="flex flex-col gap-2 px-4 pb-4 pt-1">
-
+                                        <div
+                                            className={`transition-all duration-300 ease-in-out ${
+                                                isExpanded ? "max-h-96 opacity-100" : "max-h-0 opacity-0"
+                                            }`}
+                                        >
+                                            <div className="flex flex-col gap-2.5 px-4 pb-4 pt-1">
                                                 <div className="flex w-full items-center justify-between px-1 text-xs md:text-[15px] font-semibold text-slate-600">
                                                     <div className="flex items-center gap-1">
                                                         <span className="text-slate-400">Dystans:</span>
-                                                        <span>{backendDistance !== undefined && backendDistance !== null ? `${backendDistance} km` : "X km"}</span>
+                                                        <span>{(dayData.distanceMeters / 1000).toFixed(1)} km</span>
                                                     </div>
                                                     <div className="flex items-center gap-1">
                                                         <span className="text-slate-400">Czas:</span>
-                                                        <span>{backendTime ? `${backendTime} h` : "X h"}</span>
+                                                        <span>{formatDurationHours(dayData.durationHours)}</span>
                                                     </div>
                                                 </div>
 
-                                                <div className="flex min-h-[80px] w-full items-center justify-center rounded-lg border-2  border-slate-300 bg-white/50 p-2">
-                                                    <span className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
-                                                        wykres wysokosciowy dnia
-                                                    </span>
-                                                </div>
+                                                {dayData.lodging && (
+                                                    <div className="rounded-lg border border-green-200/70 bg-green-50/80 px-3 py-2 text-xs text-slate-700">
+                                                        <span className="font-bold text-green-800">Nocleg: </span>
+                                                        <span>
+                                                            {dayData.lodging.name ||
+                                                                `${dayData.lodging.lat.toFixed(4)}, ${dayData.lodging.lon.toFixed(4)}`}
+                                                        </span>
+                                                    </div>
+                                                )}
 
+                                                <div className="w-full rounded-lg bg-white/70 p-2">
+                                                    <ElevationProfile data={dayData.elevationProfile} />
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -329,24 +431,23 @@ export default function Sidebar({
                             })}
                         </div>
                     )}
-
                 </div>
 
 
-                {/*<button*/}
-                {/*    onClick={onOpenSaveRoute}*/}
-                {/*    className="group relative mt-auto flex h-10 w-full items-center overflow-hidden rounded-full bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 shadow-sm transition-colors duration-500 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-700 focus:ring-offset-2 md:h-11 md:text-sm"*/}
-                {/*>*/}
-                {/*    <span className="absolute left-4 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-green-700 transition-transform duration-700 ease-out group-hover:scale-[250]"></span>*/}
+                <button
+                    onClick={onOpenSaveRoute}
+                    className="group relative mt-auto flex h-10 w-full items-center overflow-hidden rounded-full bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 shadow-sm transition-colors duration-500 hover:text-white focus:outline-none focus:ring-2 focus:ring-green-700 focus:ring-offset-2 md:h-11 md:text-sm"
+                >
+                    <span className="absolute left-4 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-green-700 transition-transform duration-700 ease-out group-hover:scale-[250]"></span>
 
-                {/*    <div className="relative z-10 flex w-full items-center justify-center gap-2 px-5 transition-all duration-500">*/}
-                {/*        <span className="w-2 transition-all duration-500 group-hover:w-0 group-hover:-ml-2"></span>*/}
-                {/*        <span className="transition-all duration-500">Zapisz jako GPX</span>*/}
-                {/*        <div className="w-0 overflow-hidden opacity-0 transition-all duration-500 group-hover:w-4 group-hover:opacity-100">*/}
-                {/*            <Download className="h-4 w-4" />*/}
-                {/*        </div>*/}
-                {/*    </div>*/}
-                {/*</button>*/}
+                    <div className="relative z-10 flex w-full items-center justify-center gap-2 px-5 transition-all duration-500">
+                        <span className="w-2 transition-all duration-500 group-hover:w-0 group-hover:-ml-2"></span>
+                        <span className="transition-all duration-500">Zapisz jako GPX</span>
+                        <div className="w-0 overflow-hidden opacity-0 transition-all duration-500 group-hover:w-4 group-hover:opacity-100">
+                            <Download className="h-4 w-4" />
+                        </div>
+                    </div>
+                </button>
             </div>
         </aside>
     );

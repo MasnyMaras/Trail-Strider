@@ -10,9 +10,9 @@ import SearchBar from "@/components/ui/search_bar"
 import ElevationProfile from "@/components/ui/elevation_profile.tsx";
 import type { RegionId } from "@/components/map/Regions"
 import type { PlaceSearchResult } from "@/api/places"
-import { calculateRoute } from "@/api/routes"
+import { calculateRoute, splitRouteByDays} from "@/api/routes"
 import { useEffect, useState, useCallback, useRef } from "react";
-import type { RoutePoint, RouteResponse, SinglePointRole } from "@/types/route"
+import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment} from "@/types/route"
 
 export interface RoutePreferences {
     difficulty: number;
@@ -99,15 +99,78 @@ function splitResponseIntoSegments(
 
     return segments;
 }
+const DIFFICULTY_TO_LEVEL: Record<number, "b" | "i" | "a"> = {
+    1: "b",
+    2: "i",
+    3: "a",
+};
+const LEVEL_TIME_LIMITS: Record<"b" | "i" | "a", { label: string; tmin: number; tmax: number }> = {
+    b: { label: "początkujący", tmin: 4, tmax: 6 },
+    i: { label: "średni", tmin: 5, tmax: 8 },
+    a: { label: "zaawansowany", tmin: 7, tmax: 11 },
+};
+const ACCOMMODATION_ID_TO_TYPES: Record<number, string[]> = {
+    1: ["hotel", "kwatera", "hostel"],
+    2: ["schronisko", "chatka"],
+    3: ["pole_namiotowe", "miejsce_biwakowe"],
+    4: ["zanocuj_w_lesie", "dziko"],
+};
+function escapeXml(value: string): string {
+    return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&apos;");
+}
+function buildTrackXml(name: string, coords: [number, number, number][]): string {
+    const trkpts = coords
+        .map(
+            ([lon, lat, ele]) =>
+                `      <trkpt lat="${lat}" lon="${lon}">${
+                    Number.isFinite(ele) ? `<ele>${ele}</ele>` : ""
+                }</trkpt>`
+        )
+        .join("\n");
+
+    return `  <trk>\n    <name>${escapeXml(name)}</name>\n    <trkseg>\n${trkpts}\n    </trkseg>\n  </trk>`;
+}
+function createGpxFromDays(days: ParsedDaySegment[]): string {
+    const tracks = days
+        .map((dayData) => {
+            const coords = dayData.geojson.features[0]?.geometry.coordinates ?? [];
+            return buildTrackXml(`Dzień ${dayData.day}`, coords);
+        })
+        .join("\n");
+
+    const waypoints = days
+        .filter((d) => d.lodging !== null)
+        .map((d) => {
+            const lod = d.lodging!;
+            const name = escapeXml(lod.name || `Nocleg ${d.day}`);
+            return `  <wpt lat="${lod.lat}" lon="${lod.lon}">\n    <name>${name}</name>\n  </wpt>`;
+        })
+        .join("\n");
+
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trail-Strider" xmlns="http://www.topografix.com/GPX/1/1">\n${waypoints}${waypoints ? "\n" : ""}${tracks}\n</gpx>`;
+}
+function createGpxFromRoute(route: RouteResponse["route"]): string {
+    const coords = route.features[0]?.geometry.coordinates ?? [];
+    const track = buildTrackXml("Trasa", coords);
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trail-Strider" xmlns="http://www.topografix.com/GPX/1/1">\n${track}\n</gpx>`;
+}
 export function App() {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false)
     const [isAutoMode, setIsAutoMode] = useState(false)
     const [isPreferencesOpen, setIsPreferencesOpen] = useState(false)
     const [routePreferences, setRoutePreferences] = useState<RoutePreferences | null>(null)
     const [routeStats, setRouteStats] = useState<DayStat[] | null>(null)
+    const [splitDays, setSplitDays] = useState<ParsedDaySegment[] | null>(null)
+    const [splitGpx, setSplitGpx] = useState<string | null>(null)
     const [isSaveRouteOpen, setIsSaveRouteOpen] = useState(false)
     const [routeResponse, setRouteResponse] = useState<RouteResponse | null>(null)
     const [routeError, setRouteError] = useState<string | null>(null)
+    const [routeWarning, setRouteWarning] = useState<string | null>(null)
     const [isRouteLoading, setIsRouteLoading] = useState(false)
     const [regionId, setRegionId] = useState<RegionId>("malopolskie")
     const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(null)
@@ -183,6 +246,9 @@ export function App() {
         setRouteResponse(null)
         setRouteError(null)
         setRouteStats(null)
+        setSplitDays(null)
+        setSplitGpx(null)
+        setRouteWarning(null)
         segmentCacheRef.current.clear()
     }
 
@@ -217,13 +283,128 @@ export function App() {
     }
 
     const handlePreferencesSubmit = async (preferencesData: RoutePreferences) => {
+        if (!routeResponse?.route) {
+            setRouteError("Najpierw wyznacz trasę.");
+            setIsPreferencesOpen(false);
+            return;
+        }
         setRoutePreferences(preferencesData);
         setIsPreferencesOpen(false);
         setRouteStats(null);
+        setIsRouteLoading(true);
+        setRouteError(null);
+        setRouteWarning(null);
+
+        const level = DIFFICULTY_TO_LEVEL[preferencesData.difficulty] ?? "i";
+        const limits = LEVEL_TIME_LIMITS[level];
+        const totalHours = (routeResponse.estimated_duration_seconds ?? 0) / 3600;
+        const avgDayHours = totalHours / preferencesData.days;
+
+        const mappedTypes =
+            preferencesData.accommodation.length === 4
+                ? null
+                : preferencesData.accommodation.flatMap(
+                    (id) => ACCOMMODATION_ID_TO_TYPES[id] ?? []
+                );
+
+        const basePayload = {
+            path: routeResponse.route,
+            n: preferencesData.days,
+            beta: 0.15,
+            level,
+            buffer_m: 5000,
+            types: mappedTypes,
+        };
+
+        try {
+            let result;
+            const relaxedTmax = Math.max(limits.tmax * 1.6, Math.ceil(avgDayHours * 2.5), 16);
+
+            // Jeśli średnia mieści się w limicie poziomu, najpierw próbujemy ze ścisłym tmax,
+            // a w razie braku podziału automatycznie przeliczamy z rozszerzonym tmax
+            if (avgDayHours * 1.15 <= limits.tmax) {
+                try {
+                    result = await splitRouteByDays({ ...basePayload, tmax: limits.tmax });
+                } catch {
+                    result = await splitRouteByDays({ ...basePayload, tmax: relaxedTmax });
+                }
+            } else {
+                result = await splitRouteByDays({ ...basePayload, tmax: relaxedTmax });
+            }
+
+            setSplitDays(result.days);
+            setSplitGpx(result.gpx);
+
+            const dayTimes = result.days.map((d) => d.durationHours);
+            const maxDay = Math.max(...dayTimes);
+            const minDay = Math.min(...dayTimes);
+
+            if (maxDay > limits.tmax && minDay < limits.tmin) {
+                setRouteWarning(
+                    `Część dni wykracza poza zalecany czas dla poziomu ${limits.label} (${limits.tmin}–${limits.tmax} h/dzień.`
+                );
+            } else if (maxDay > limits.tmax) {
+                setRouteWarning(
+                    `Trasa jest zbyt długa dla poziomu ${limits.label}. Zalecamy ${limits.tmin}–${limits.tmax} h/dzień. Aby lepiej dopasować trasę do swojego poziomu, skróć trasę lub zwiększ liczbę dni.`
+                );
+            } else if (minDay < limits.tmin) {
+                setRouteWarning(
+                    `Trasa jest zbyt krótka dla poziomu ${limits.label}. Zalecane ${limits.tmin}–${limits.tmax} h/dzień. Aby lepiej dopasować trasę do swojego poziomu, wydłuż trasę lub zmniejsz liczbę dni.`
+                );
+            }
+        } catch (error) {
+            if (avgDayHours < limits.tmin) {
+                setRouteWarning(
+                    `Trasa jest zbyt krótka aby wyznaczyć podział na dni. Wydłuż trasę lub zmniejsz liczbę dni.`
+                );
+            }
+            setRouteError(
+                error instanceof Error
+                    ? error.message
+                    : "Nie udało się podzielić trasy na dni."
+            );
+        } finally {
+            setIsRouteLoading(false);
+        }
     };
-    const handleSaveGpx = () => {
-        console.log("Generowanie pliku GPX");
-        alert(`Pobieranie GPX.`);
+
+    const handleSaveGpx = (selectedDayIndices: number[]) => {
+        let gpxContent: string | undefined;
+        let fileName = "trasa.gpx";
+
+        if (splitDays && splitDays.length > 0 && selectedDayIndices.length > 0) {
+            const sortedIndices = [...selectedDayIndices].sort((a, b) => a - b);
+            const selectedSegments = sortedIndices
+                .map((idx) => splitDays[idx])
+                .filter((seg): seg is ParsedDaySegment => seg !== undefined);
+
+            if (selectedSegments.length === splitDays.length && splitGpx) {
+                gpxContent = splitGpx;
+                fileName = "trasa_cala.gpx";
+            } else if (selectedSegments.length > 0) {
+                gpxContent = createGpxFromDays(selectedSegments);
+                fileName =
+                    selectedSegments.length === 1
+                        ? `trasa_dzien_${selectedSegments[0].day}.gpx`
+                        : `trasa_dni_${selectedSegments.map((d) => d.day).join("_")}.gpx`;
+            }
+        } else if (routeResponse) {
+            gpxContent = routeResponse.gpx || createGpxFromRoute(routeResponse.route);
+            fileName = "trasa.gpx";
+        }
+
+        if (!gpxContent) {
+            alert("Najpierw wyznacz trasę.");
+            return;
+        }
+
+        const blob = new Blob([gpxContent], { type: "application/gpx+xml" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
     };
 
     const handleCalculateRoute = useCallback(async () => {
@@ -379,6 +560,10 @@ export function App() {
         const validCoords = points.filter(p => p.coordinates !== undefined);
 
         const timeoutId = setTimeout(() => {
+            setSplitDays(null);
+            setSplitGpx(null);
+            setRouteWarning(null);
+            setRoutePreferences(null);
             if (validCoords.length >= 2) {
                 void handleCalculateRoute();
             } else {
@@ -446,6 +631,7 @@ export function App() {
                             onAddPoint={handleAddPoint}
                             onRemovePoint={handleRemovePoint}
                             routeGeoJson={routeResponse?.route}
+                            splitDays={splitDays}
                         />
                         <Sidebar
                             isOpen={isSidebarOpen}
@@ -466,6 +652,10 @@ export function App() {
                             isRouteLoading={isRouteLoading}
                             routeError={routeError}
                             elevationProfile={routeResponse?.elevation_profile}
+                            totalDistanceMeters={routeResponse?.total_distance_meters}
+                            totalDurationSeconds={routeResponse?.estimated_duration_seconds}
+                            splitDays={splitDays}
+                            routeWarning={routeWarning}
                         />
                         <TrailPreferences
                             isOpen={isPreferencesOpen}
@@ -475,7 +665,7 @@ export function App() {
                             key={String(isSaveRouteOpen)}
                             isOpen={isSaveRouteOpen}
                             onClose={() => setIsSaveRouteOpen(false)}
-                            daysCount={routePreferences?.days || 0}
+                            daysCount={splitDays?.length || 0}
                             onSave={handleSaveGpx}/>
                     </>
                 )}
