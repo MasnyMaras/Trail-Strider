@@ -24,6 +24,10 @@
     "miejsca": {
       "type": "vector",
       "url": "http://localhost:3000/miejsca"
+    },
+    "parki": {
+      "type": "vector",
+      "url": "http://localhost:3000/parki"
     }
   },
   "sprite": [
@@ -4206,6 +4210,18 @@
       "paint": {
         "line-color": "#008236",
         "line-width": 1.25
+      }
+    },
+    {
+      "id": "parki",
+      "type": "line",
+      "source": "parki",
+      "source-layer": "parki",
+      "filter": ["in", ["id"], ["literal", []]],
+      "paint": {
+        "line-color": "#1b5e20",
+        "line-width": 2.5,
+        "line-dasharray": [2, 1.5]
       }
     },
     {

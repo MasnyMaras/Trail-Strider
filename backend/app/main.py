@@ -9,6 +9,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.db import engine
 from app.lodgings import lodgings_near_route
+from app.parks import parks_on_route
 from app.places import search_places as search_places_in_database
 from app.routing_client import get_route, get_route_FIXME, get_lodgings
 
@@ -122,3 +123,12 @@ def plan_lodgings(req: PlanRequest):
 
     db_lodgings = json.loads(json.dumps(db_lodgings, default=float))
     return get_lodgings(req.path, db_lodgings, req.n, req.tmax, req.beta, req.level)
+
+
+class ParksRequest(BaseModel):
+    path: dict[str, Any]
+
+@app.post("/api/parks")
+def route_parks(req: ParksRequest):
+    """Parki narodowe, przez które przechodzi trasa."""
+    return parks_on_route(_route_geometry(req.path))

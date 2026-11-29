@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react"
 // import { Map, NavigationControl, setWorkerUrl, Popup, Marker } from "maplibre-gl"    // SEBKUC
-import { Map, NavigationControl, setWorkerUrl, Popup, Marker, type GeoJSONSource } from "maplibre-gl" // SEBKUC [mapa-regiony]
+import { Map, NavigationControl, setWorkerUrl, Popup, Marker, type GeoJSONSource, type FilterSpecification } from "maplibre-gl" // SEBKUC [mapa-regiony]
 import "maplibre-gl/dist/maplibre-gl.css"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { ScaleControl } from "./Scale"
@@ -30,6 +30,7 @@ interface MapViewProps {
     onRemovePoint: (id: string) => void
     routeGeoJson?: RouteGeoJson
     splitDays?: ParsedDaySegment[] | null
+    parkIds?: number[]   // id parków narodowych na trasie (app.parki) - ich obrys jest widoczny
 }
 
 // SEBKUC
@@ -44,7 +45,7 @@ interface MapViewProps {
 //     }, [points])
 
 // SEBKUC
-export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoading, singlePointRole, isAutoMode, automaticWaypoints, points, selectedPlace, onAddPoint, onRemovePoint, routeGeoJson, splitDays }: MapViewProps) { // [mapa-regiony]
+export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoading, singlePointRole, isAutoMode, automaticWaypoints, points, selectedPlace, onAddPoint, onRemovePoint, routeGeoJson, splitDays, parkIds }: MapViewProps) { // [mapa-regiony]
     const mapContainerRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<Map | null>(null)
     const regionRequestRef = useRef(0)
@@ -519,6 +520,23 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
             map.off("load", updateRoute)
         }
     }, [routeGeoJson, splitDays])
+
+    // obrys parków narodowych na trasie
+    const parkIdsKey = (parkIds ?? []).join(",")
+    useEffect(() => {
+        const map = mapRef.current
+        if (!map) return
+        const ids = parkIdsKey ? parkIdsKey.split(",").map(Number) : []
+        const filter = ["in", ["id"], ["literal", ids]] as FilterSpecification
+        const updateParks = () => {
+            if (map.getLayer("parki") && JSON.stringify(map.getFilter("parki")) !== JSON.stringify(filter)) {
+                map.setFilter("parki", filter)
+            }
+        }
+        updateParks()
+        map.on("styledata", updateParks)   // po zmianie regionu styl wczytuje się od nowa
+        return () => { map.off("styledata", updateParks) }
+    }, [parkIdsKey])
 
     useEffect(() => {
         const rightControls = document.querySelectorAll('.maplibregl-ctrl-top-right');

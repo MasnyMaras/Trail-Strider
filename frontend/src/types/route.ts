@@ -51,6 +51,12 @@ export interface RouteResponse {
     estimated_duration_seconds: number
     gpx: string
 }
+// park narodowy na trasie
+export interface ParkOnRoute {
+    id: number
+    name: string
+    website: string | null
+}
 export interface LodgingItem {
     name?: string
     lat: number

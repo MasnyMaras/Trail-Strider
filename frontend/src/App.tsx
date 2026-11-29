@@ -10,9 +10,9 @@ import SearchBar from "@/components/ui/search_bar"
 import ElevationProfile from "@/components/ui/elevation_profile.tsx";
 import type { RegionId } from "@/components/map/Regions"
 import type { PlaceSearchResult } from "@/api/places"
-import { calculateRoute, splitRouteByDays} from "@/api/routes"
+import { calculateRoute, splitRouteByDays, getParksOnRoute } from "@/api/routes"
 import { useEffect, useState, useCallback, useRef } from "react";
-import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment} from "@/types/route"
+import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute } from "@/types/route"
 
 export interface RoutePreferences {
     difficulty: number;
@@ -171,12 +171,27 @@ export function App() {
     const [routeResponse, setRouteResponse] = useState<RouteResponse | null>(null)
     const [routeError, setRouteError] = useState<string | null>(null)
     const [routeWarning, setRouteWarning] = useState<string | null>(null)
+    const [routeParks, setRouteParks] = useState<ParkOnRoute[]>([])
     const [isRouteLoading, setIsRouteLoading] = useState(false)
     const [regionId, setRegionId] = useState<RegionId>("malopolskie")
     const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(null)
     const [singlePointRole, setSinglePointRole] = useState<SinglePointRole>(null)
     const routeRequestRef = useRef<AbortController | null>(null)
     const segmentCacheRef = useRef(new Map<string, CachedSegment>())
+
+    // parki narodowe na trasie
+    useEffect(() => {
+        const path = routeResponse?.route
+        if (!path) {
+            setRouteParks([])
+            return
+        }
+        const abortController = new AbortController()
+        getParksOnRoute(path, abortController.signal)
+            .then(setRouteParks)
+            .catch(() => { if (!abortController.signal.aborted) setRouteParks([]) })
+        return () => abortController.abort()
+    }, [routeResponse?.route])
 
     const [points, setPoints] = useState<RoutePoint[]>([
         { id: "start-initial", value: "" },
@@ -638,6 +653,7 @@ export function App() {
                             onRemovePoint={handleRemovePoint}
                             routeGeoJson={routeResponse?.route}
                             splitDays={splitDays}
+                            parkIds={routeParks.map((park) => park.id)}
                         />
                         <Sidebar
                             isOpen={isSidebarOpen}
@@ -662,6 +678,7 @@ export function App() {
                             totalDurationSeconds={routeResponse?.estimated_duration_seconds}
                             splitDays={splitDays}
                             routeWarning={routeWarning}
+                            parks={routeParks}
                         />
                         <TrailPreferences
                             isOpen={isPreferencesOpen}
