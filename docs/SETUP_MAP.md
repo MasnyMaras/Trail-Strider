@@ -1637,11 +1637,16 @@ oraz proste literówki.
 ```bash
 docker compose exec -T db psql -U osm -d osm -v ON_ERROR_STOP=1 -f - < db/sql/search_places.sql
 ```
-Skrypt włącza rozszerzenie PostgreSQL `pg_trgm` i tworzy indeksy, które przyspieszają podpowiedzi oraz dopasowanie
-literówek. Pierwsze utworzenie indeksów może chwilę potrwać. Nie trzeba restartować Martina; backend ładuje nowy
-endpoint automatycznie.
+Skrypt buduje lokalną tabelę `app.search_places` z nazwami, kategoriami i gotowymi współrzędnymi, a następnie
+tworzy indeksy prefiksowe i `pg_trgm` do wyszukiwania oraz dopasowania literówek. Budowa może potrwać, bo geometrie
+i granice regionów są obliczane raz podczas tego kroku; samo wyszukiwanie nie wykonuje już tych obliczeń przy
+każdym wpisanym znaku. Powtórz krok po aktualizacji/importowaniu danych OSM albo przebudowaniu tabel miejsc,
+noclegów lub szlaków. Nie trzeba restartować Martina.
 
 Po uruchomieniu aplikacji wpisz co najmniej dwa znaki w wyszukiwarkę i wybierz wynik, aby przejść do miejsca na mapie.
+Wyszukiwanie od dwóch znaków używa indeksu prefiksowego; dopasowanie fragmentów nazw i literówek włącza się od
+trzech znaków. Przy tej samej zgodności nazwy wyniki miejscowości są sortowane wg typu: city, town, village,
+hamlet, a następnie mniejsze jednostki; obiekty niebędące miejscowościami są niżej.
 
 ✅ **Gotowe.**
 

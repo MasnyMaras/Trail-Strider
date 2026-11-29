@@ -16,6 +16,12 @@ Na potrzeby testów routing jest też dostępny z laptopa (port 8001).
 4. Routing odsyła backendowi `{"json": <GeoJSON>, "gpx": "<tekst GPX>"}` albo błąd z odpowiednim kodem HTTP
    (tabela w sekcji „API routingu”).
 
+BRouter może zwrócić brakującą wysokość w pojedynczych punktach trasy (np. przy danych DEM nad wodą). Routing
+uzupełnia takie luki interpolacją między najbliższymi punktami z wysokością, mierząc odległość wzdłuż trasy.
+Jeśli mniej niż dwa punkty mają poprawną wysokość, trasa kończy się błędem `502` zamiast tworzyć sztuczny profil
+z wysokością `0`. Interpolacja naprawia braki w profilu wysokościowym, ale nie trasę, której BRouter nie może
+poprowadzić przez brak połączenia z siecią dróg/szlaków; w takim przypadku zwracany jest błąd BRoutera.
+
 ## Co jest w `routing/app` i jak współpracuje z backendem
 
 | plik | rola | związek z backendem |
@@ -115,7 +121,7 @@ Odpowiedź: `{"json": <GeoJSON trasy z BRoutera>, "gpx": "<tekst GPX>"}`. Punkty
 | 400 | błędne dane (np. 1 punkt) albo BRouter odrzucił zapytanie (np. punkt poza kaflami) | komunikat, np. `brouter: datafile E15_N45.rd5 not found` |
 | 422 | zły format JSON (np. tekst zamiast liczb) | opis błędu (FastAPI) |
 | 501 | tryb `"a"` | `Automatic mode not yet implemented.` |
-| 502 | BRouter niedostępny albo zwrócił błąd serwera | `brouter: ...` |
+| 502 | BRouter niedostępny, zwrócił błąd serwera albo niepoprawną geometrię / za mało danych wysokościowych | `brouter: ...` albo `invalid route from brouter: ...` |
 | 504 | BRouter nie zdążył (limit 10 s) | `brouter: timeout` |
 
 ---

@@ -1,6 +1,6 @@
 import numpy as np
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 speeds = {
     "b": {"h": 3.0, "asc": 225.0, "desc": 375.0},
@@ -65,6 +65,56 @@ def build_distance_matrix(coordinates: Sequence[Sequence[float]]) -> np.ndarray 
 
     earth_radius_m = 6371000.0
     return 2.0 * earth_radius_m * np.arcsin(np.sqrt(a))
+
+def normalize_route_coordinates(coordinates: Sequence[Sequence[Any]]) -> np.ndarray:
+    """Return finite [lon, lat, elevation] rows, interpolating missing elevations by distance."""
+    if not coordinates:
+        raise ValueError("BRouter returned an empty route.")
+
+    normalized = []
+    for index, coordinate in enumerate(coordinates):
+        if not isinstance(coordinate, (list, tuple)) or len(coordinate) < 2:
+            raise ValueError(f"BRouter returned an invalid coordinate at route point {index}.")
+
+        try:
+            longitude = float(coordinate[0])
+            latitude = float(coordinate[1])
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"BRouter returned invalid longitude or latitude at route point {index}.") from error
+
+        if not np.isfinite(longitude) or not np.isfinite(latitude):
+            raise ValueError(f"BRouter returned non-finite longitude or latitude at route point {index}.")
+
+        try:
+            elevation = float(coordinate[2]) if len(coordinate) >= 3 and coordinate[2] is not None else np.nan
+        except (TypeError, ValueError):
+            elevation = np.nan
+
+        normalized.append([longitude, latitude, elevation])
+
+    route = np.asarray(normalized, dtype=float)
+    known_elevation = np.isfinite(route[:, 2])
+    if known_elevation.sum() < 2:
+        raise ValueError(
+            "BRouter returned insufficient elevation data to build the route profile. "
+            "Check elevation coverage for the route area."
+        )
+    if known_elevation.all():
+        return route
+
+    lon = np.radians(route[:, 0])
+    lat = np.radians(route[:, 1])
+    dlon = np.diff(lon)
+    dlat = np.diff(lat)
+    a = np.sin(dlat / 2.0) ** 2 + np.cos(lat[:-1]) * np.cos(lat[1:]) * np.sin(dlon / 2.0) ** 2
+    segment_distances = 2.0 * 6371000.0 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0)))
+    route_distances = np.concatenate(([0.0], np.cumsum(segment_distances)))
+    route[:, 2] = np.interp(
+        route_distances,
+        route_distances[known_elevation],
+        route[known_elevation, 2],
+    )
+    return route
 
 def calculate_route_profile(route: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
