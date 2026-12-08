@@ -8,11 +8,11 @@ ROUTING_URL = os.environ["ROUTING_URL"]
 logger = logging.getLogger(__name__)
 
 
-def get_route(points, mode):
+def get_route(points, mode, profile_flag):
     try:
         r = requests.post(
             f"{ROUTING_URL}/route",
-            json={"points": points, "mode": mode},
+            json={"points": points, "mode": mode, "profile_flag": profile_flag},
             timeout=15,
         )
     except requests.Timeout:
@@ -30,11 +30,11 @@ def get_route(points, mode):
         raise HTTPException(status_code=502, detail="route service unavailable")
     return r.json()
 
-def get_route_FIXME(points, mode):
+def get_route_FIXME(points, mode, profile_flag):
     try:
         r = requests.post(
             f"{ROUTING_URL}/route",
-            json={"points": points, "mode": mode},
+            json={"points": points, "mode": mode, "profile_flag": profile_flag},
             timeout=15,
         )
     except requests.Timeout:
@@ -52,7 +52,7 @@ def get_route_FIXME(points, mode):
         raise HTTPException(status_code=502, detail="route service unavailable")
     return r.json()
 
-def get_lodgings(path, db_lodgings, n, tmax, beta, level):
+def get_lodgings(path, db_lodgings, n, tmax, beta, level, profile_flag):
     try:
         r = requests.post(
             f"{ROUTING_URL}/w_lodgings",
@@ -63,6 +63,7 @@ def get_lodgings(path, db_lodgings, n, tmax, beta, level):
                 "tmax": tmax,
                 "beta": beta,
                 "level": level,
+                "profile_flag": profile_flag,
             },
             timeout=30,
         )

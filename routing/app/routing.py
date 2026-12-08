@@ -18,6 +18,12 @@ _session.mount("http://", HTTPAdapter(pool_connections=1, pool_maxsize=8))
 
 BROUTER_URL = os.getenv("BROUTER_URL", "http://brouter:17777/brouter")
 
+PROFILES = {
+    "n": "trail-strider-normal",
+    "w": "trail-strider-offtrail",
+}
+DEFAULT_PROFILE = PROFILES["n"]
+
 def tsp_solution(distance_matrix: np.ndarray) -> list[int]:
     """
     Find a low-cost route through all nodes using Google OR-Tools.
@@ -66,12 +72,13 @@ def tsp_solution(distance_matrix: np.ndarray) -> list[int]:
     order.append(manager.IndexToNode(index))
     return order
 
-def brouter_response(coordinates: Sequence[Sequence[float]]) -> dict[str, Any]:
+def brouter_response(coordinates: Sequence[Sequence[float]], profile: str = DEFAULT_PROFILE) -> dict[str, Any]:
     """
     Uses brouter to designate a route based on given coordinates.
 
     Args:
         coordinates (list, array_like): list of [lon, lat] points in DD (Decimal Degrees) form.
+        profile (str, optional): Profile name. Defaults to DEFAULT_PROFILE.
     Returns:
         dict: GeoJSON with the generated path.
     """
@@ -81,7 +88,7 @@ def brouter_response(coordinates: Sequence[Sequence[float]]) -> dict[str, Any]:
         BROUTER_URL,
         params={
             "lonlats": f"{points}",
-            "profile": "shortest",
+            "profile": profile,
             "alternativeidx": 0,
             "format": "geojson",
         },
@@ -90,7 +97,8 @@ def brouter_response(coordinates: Sequence[Sequence[float]]) -> dict[str, Any]:
     response.raise_for_status()
     return response.json()
 
-def brouter_parallel(coordinates: Sequence[Sequence[float]], max_workers: int = 8,)-> dict[str, Any]:
+def brouter_parallel(coordinates: Sequence[Sequence[float]], max_workers: int = 8,
+                     profile: str = DEFAULT_PROFILE)-> dict[str, Any]:
     """
     Generates a route by requesting each consecutive pair of coordinates
     from BRouter in parallel and merging the resulting route segments.
@@ -103,11 +111,11 @@ def brouter_parallel(coordinates: Sequence[Sequence[float]], max_workers: int = 
         dict: GeoJSON FeatureCollection containing the merged route.
     """
     if len(coordinates) <= 2:
-        return brouter_response(coordinates)
+        return brouter_response(coordinates, profile)
 
     legs = [coordinates[i:i + 2] for i in range(len(coordinates) - 1)]
     with ThreadPoolExecutor(max_workers) as ex:
-        results = list(ex.map(brouter_response, legs))
+        results = list(ex.map(lambda leg: brouter_response(leg, profile), legs))
 
     merged = []
     total_length = 0
@@ -176,16 +184,17 @@ def create_gpx(route: dict[str, Any], splits: Sequence[int] | None = None,
 
     return gpx.to_xml()
 
-def path(coordinates: Sequence[Sequence[float]], flag: Literal["m","a"] | None = "m") -> dict[str, Any]:
+def path(coordinates: Sequence[Sequence[float]], flag: Literal["m","a"] | None = "m",
+         profile_flag: Literal["w", "n"] | None = "n") -> dict[str, Any]:
     """
     Generates path in selected mode.
 
     Args:
         coordinates (list, array_like): list of [lon, lat] points in DD (Decimal Degrees) form.
-        flag (literal): "m" - manual mode, "a" - automatic mode.
+        flag (literal): "m" - manual mode, "a" - automatic mode. Defaults to "m".
+        profile_flag (literal): "n" - normal routing, "w" - off-trail routing. Defaults to "n".
     Returns:
-        dict:
-            {
+        dict: {
                 "waypoints": input coordinates (if in auto mode - in optimized order),
                 "json": GeoJSON including generated path.
                 "gpx": generated path in GPX format.
@@ -196,6 +205,11 @@ def path(coordinates: Sequence[Sequence[float]], flag: Literal["m","a"] | None =
     """
     if flag is None:
         flag = "m"
+    if profile_flag is None:
+        profile_flag = "n"
+    if profile_flag not in PROFILES:
+        raise ValueError("Unknown profile flag. Accepted values: 'w', 'n'.")
+    profile = PROFILES[profile_flag]
 
     if not isinstance(coordinates, (list, tuple)):
         raise ValueError("Coordinates must be a list of points [lon, lat].")
@@ -218,7 +232,7 @@ def path(coordinates: Sequence[Sequence[float]], flag: Literal["m","a"] | None =
     else:
         raise ValueError("Unknown flag. Accepted values: 'm', 'a'.")
 
-    route = brouter_parallel(coordinates)
+    route = brouter_parallel(coordinates, profile=profile)
 
     coords = np.asarray(route["features"][0]["geometry"]["coordinates"],dtype=float)
     lengths, ups, downs, elevation = calculate_route_profile(coords)

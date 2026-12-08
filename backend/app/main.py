@@ -16,13 +16,21 @@ from app.routing_client import get_route, get_route_FIXME, get_lodgings
 app = FastAPI(title="Trail-Strider API")
 logger = logging.getLogger(__name__)
 
+MAX_LODGING_BUFFER_M = 15000
+BUFFER_FACTORS = (1, 2, 3)
+
+def _is_no_lodgings(e: HTTPException) -> bool:
+    return isinstance(e.detail, dict) and e.detail.get("code") == "no_lodgings"
+
 class RouteRequest(BaseModel):
-    points: list[tuple[float, float]]  # [[lon, lat], ...]
-    mode: Literal["m", "a"] = "m"  # m - manual, a - automatic
+    points: list[tuple[float, float]]       # [[lon, lat], ...]
+    mode: Literal["m", "a"] = "m"           # m - manual, a - automatic
+    profile_flag: Literal["w", "n"] = "n"   # w - off-trail, n - normal
 
 class RouteRequestFIXME(BaseModel):
-    points: list[tuple[float, float]]  # [[lon, lat], ...]
-    mode: Literal["m", "a"] = "m" # m - manual, a - automatic
+    points: list[tuple[float, float]]           # [[lon, lat], ...]
+    mode: Literal["m", "a"] = "m"               # m - manual, a - automatic
+    profile_flag: Literal["w", "n"] = "n"       # w - off-trail, n - normal
     buffer_m: int = Field(1000, ge=0, le=5000)  # noclegi do tej odległości od trasy [m]
 
 class PlanRequest(BaseModel):
@@ -31,6 +39,7 @@ class PlanRequest(BaseModel):
     tmax: float = Field(gt=0)    # max time for one fragment [h]
     beta: float = Field(0.15, ge=0.0, le=0.5)  # safety margin
     level: Literal["b", "i", "a"] = "i"
+    profile_flag: Literal["w", "n"] = "n"
     buffer_m: int = Field(1000, ge=0, le=5000)
     types: list[str] | None = None
 
@@ -69,7 +78,7 @@ def search_places(q: str = Query(min_length=2, max_length=100)):
 
 @app.post("/api/route")
 def plan_route(req: RouteRequest):
-    route = get_route(req.points, req.mode)
+    route = get_route(req.points, req.mode, req.profile_flag)
     try:
         feature = route["route"]["features"][0]
         feature["properties"] = {}
@@ -90,7 +99,7 @@ def plan_route(req: RouteRequest):
 
 @app.post("/api/route/FIXME")   # TODO: obsluga noclegow bedzie w innym endpoincie, do ktorego front zadaje zapytanie chcac wyznaczenie podzialu na dni, niezalezne od samej trasy /api/route
 def plan_route_FIXME(req: RouteRequestFIXME):
-    route = get_route_FIXME(req.points, req.mode)
+    route = get_route(req.points, req.mode, req.profile_flag)
     try:
         geojson = route.get("route") or route["json"]  # nowy format ("route") albo dotychczasowy ("json")
         geometry = geojson["features"][0]["geometry"]
@@ -113,12 +122,29 @@ def _route_geometry(geojson: dict) -> dict:
 @app.post("/api/plan")
 def plan_lodgings(req: PlanRequest):
     geometry = _route_geometry(req.path)
-    try:
-        db_lodgings = lodgings_near_route(geometry, req.buffer_m, req.types)
-    except OperationalError:
-        raise HTTPException(status_code=503, detail="database unavailable")
-    except ProgrammingError:
-        raise HTTPException(status_code=503, detail="lodgings unavailable: run db/sql/noclegi.sql")
+    buffers = list(dict.fromkeys(min(req.buffer_m * f, MAX_LODGING_BUFFER_M) for f in BUFFER_FACTORS))
+    last_error, prev_count = None, -1
+    for buffer_m in buffers:
+        try:
+            db_lodgings = lodgings_near_route(geometry, buffer_m, req.types)
+        except OperationalError:
+            raise HTTPException(status_code=503, detail="database unavailable")
+        except ProgrammingError:
+            raise HTTPException(status_code=503, detail="lodgings unavailable: run db/sql/noclegi.sql")
 
-    db_lodgings = json.loads(json.dumps(db_lodgings, default=float))
-    return get_lodgings(req.path, db_lodgings, req.n, req.tmax, req.beta, req.level)
+        if len(db_lodgings) == prev_count:
+            continue
+        prev_count = len(db_lodgings)
+
+        db_lodgings = json.loads(json.dumps(db_lodgings, default=float))
+        try:
+            result = get_lodgings(req.path, db_lodgings, req.n, req.tmax, req.beta, req.level, req.profile_flag)
+        except HTTPException as e:
+            if _is_no_lodgings(e):
+                last_error = e
+                continue
+            raise
+        result["buffer_m_used"] = buffer_m
+        return result
+
+    raise HTTPException(status_code=422, detail=last_error.detail["message"] if last_error else "Nie znaleziono noclegów.")
