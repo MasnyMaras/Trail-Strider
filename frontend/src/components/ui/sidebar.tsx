@@ -1,6 +1,6 @@
 import { useEffect, useState} from "react";
 import { ChevronLeft, ChevronRight, Plus, Menu, X,ChevronDown, ChevronUp, Download, Route } from "lucide-react";
-import { DAY_COLORS, type RoutePoint, type ElevationPoint, type SinglePointRole, type ParsedDaySegment } from "@/types/route";
+import { DAY_COLORS, type RoutePoint, type ElevationPoint, type SinglePointRole, type ParsedDaySegment, type ParkOnRoute } from "@/types/route";
 import type { RoutePreferences, DayStat } from "@/App";
 import ElevationProfile from "@/components/ui/elevation_profile"
 
@@ -27,6 +27,7 @@ interface SidebarProps {
     totalDurationSeconds?: number;
     splitDays?: ParsedDaySegment[] | null;
     routeWarning?: string | null;
+    parks?: ParkOnRoute[];
 }
 
 export default function Sidebar({
@@ -52,6 +53,7 @@ export default function Sidebar({
                                 totalDurationSeconds,
                                 splitDays,
                                 routeWarning,
+                                parks = [],
 }: SidebarProps) {
 
 
@@ -276,6 +278,25 @@ export default function Sidebar({
                     {routeWarning && (
                         <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2.5 text-xs font-medium text-amber-900 shadow-xs">
                             {routeWarning}
+                        </div>
+                    )}
+                    {parks.length > 0 && (
+                        <div className="mt-3 rounded-xl border border-green-700/40 bg-green-50/90 px-3 py-2.5 text-xs text-green-900 shadow-xs">
+                            <p className="font-semibold">Trasa przechodzi przez park narodowy</p>
+                            <p className="mt-0.5 text-[11px]">Przed wyjściem zapoznaj się z zasadami parku (szlaki, opłaty, biwakowanie):</p>
+                            <ul className="mt-1.5 flex flex-col gap-1">
+                                {parks.map((park) => (
+                                    <li key={park.id}>
+                                        {park.website ? (
+                                            <a href={park.website} target="_blank" rel="noopener noreferrer" className="font-medium underline hover:text-green-700">
+                                                {park.name}
+                                            </a>
+                                        ) : (
+                                            <span className="font-medium">{park.name}</span>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
                         </div>
                     )}
                     <button

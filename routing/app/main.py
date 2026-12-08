@@ -34,6 +34,8 @@ def route(req: RouteRequest):
         return routing.path(req.points, req.mode, req.profile_flag)
     except ValueError as e:                                         # fi less than 2 points
         raise HTTPException(status_code=400, detail=str(e))
+    except routing.InvalidRouteDataError as e:
+        raise HTTPException(status_code=502, detail=f"invalid route from brouter: {e}")
     except requests.HTTPError as e:
         status = 400 if e.response.status_code < 500 else 502
         raise HTTPException(status_code=status, detail=f"brouter: {e.response.text.strip()}")

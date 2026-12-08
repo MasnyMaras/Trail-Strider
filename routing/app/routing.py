@@ -11,7 +11,12 @@ from concurrent.futures import ThreadPoolExecutor
 from ortools.constraint_solver import routing_enums_pb2
 from ortools.constraint_solver import pywrapcp
 
-from app.utils.utils import t_din33466, calculate_route_profile, build_distance_matrix
+from app.utils.utils import (
+    t_din33466,
+    calculate_route_profile,
+    build_distance_matrix,
+    normalize_route_coordinates,
+)
 
 _session = requests.Session()
 _session.mount("http://", HTTPAdapter(pool_connections=1, pool_maxsize=8))
@@ -23,6 +28,11 @@ PROFILES = {
     "w": "trail-strider-offtrail",
 }
 DEFAULT_PROFILE = PROFILES["n"]
+
+
+class InvalidRouteDataError(RuntimeError):
+    """Raised when BRouter returns route geometry that cannot be used safely."""
+
 
 def tsp_solution(distance_matrix: np.ndarray) -> list[int]:
     """
@@ -234,7 +244,14 @@ def path(coordinates: Sequence[Sequence[float]], flag: Literal["m","a"] | None =
 
     route = brouter_parallel(coordinates, profile=profile)
 
-    coords = np.asarray(route["features"][0]["geometry"]["coordinates"],dtype=float)
+    try:
+        raw_coordinates = route["features"][0]["geometry"]["coordinates"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise InvalidRouteDataError("BRouter returned invalid route geometry.") from error
+    try:
+        coords = normalize_route_coordinates(raw_coordinates)
+    except ValueError as error:
+        raise InvalidRouteDataError(str(error)) from error
     lengths, ups, downs, elevation = calculate_route_profile(coords)
 
     coords[:, 2] = elevation

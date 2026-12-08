@@ -10,6 +10,8 @@ Instrukcja ma dwie części:
 - **Część 4 (krok 33): noclegi na dziko w Maramureșu** – z modelu terenu Copernicus i danych OSM.
 - **Część 5 (krok 34): noclegi na mapie.**
 - **Część 6 (krok 35): ciekawe miejsca** – szczyty, przełęcze, doliny, punkty widokowe, wodospady, jaskinie.
+- **Część 7 (krok 36): wyszukiwanie nazw.**
+- **Część 8 (krok 37): parki narodowe** – obrys parku na mapie i informacja z linkiem, gdy trasa przez niego przechodzi.
 
 Dokładny opis działania jest na końcu („Jak to działa”).
 
@@ -1401,7 +1403,7 @@ nocleg na dziko wyznacza skrypt `db/scripts/dziko_punkty.py`. Punkt musi spełni
 Z każdego kwadratu ok. 2,2 × 2,2 km (5 km²) zostaje jeden punkt – najbliżej wody.
 
 Nachylenie pochodzi z numerycznego modelu terenu **Copernicus DEM GLO-30** (oczko ok. 30 m); mapę nachylenia
-liczy skrypt `utils/slope_map.py`. Odległości są liczone w układzie **EPSG:3844** (Stereo70) – metry w Rumunii,
+liczy skrypt `utils/0_slope.py`. Odległości są liczone w układzie **EPSG:3844** (Stereo70) – metry w Rumunii,
 odpowiednik EPSG:2180 w Polsce.
 
 **Co musi być spełnione przed tą częścią:** kroki 22 (Maramureș w bazie) i 24 (`app.noclegi`); działa baza
@@ -1414,7 +1416,7 @@ odpowiednik EPSG:2180 w Polsce.
 
 ### 33a. Model terenu (Copernicus DEM GLO-30)
 
-Maramureș razem z marginesem ze skryptu `utils/slope_map.py` (długość 22,9–25,3°, szerokość 47,3–48,05°) to 8 kafli
+Maramureș razem z marginesem ze skryptu `utils/0_slope.py` (długość 22,9–25,3°, szerokość 47,3–48,05°) to 8 kafli
 1° × 1°. Kafle są publiczne (serwer Copernicus na Amazon S3), bez konta.
 
 **Wykonaj:**
@@ -1440,7 +1442,7 @@ Pętla składa nazwę każdego kafla (np. `N47_00_E023_00`) i pobiera go. Pliki 
 
 ### 33b. Mapa nachylenia
 
-`utils/slope_map.py` skleja kafle, przelicza je do EPSG:3844 z oczkiem 30 m i liczy nachylenie w stopniach (metoda
+`utils/0_slope.py` skleja kafle, przelicza je do EPSG:3844 z oczkiem 30 m i liczy nachylenie w stopniach (metoda
 Horna – z różnic wysokości między 8 sąsiednimi pikselami). Potrzebuje biblioteki `rasterio` (doszła do
 `db/scripts/requirements.txt`).
 
@@ -1448,7 +1450,7 @@ Horna – z różnic wysokości między 8 sąsiednimi pikselami). Potrzebuje bib
 ```bash
 source db/.venv/bin/activate
 pip install -r db/scripts/requirements.txt
-python utils/slope_map.py --region maramures --dem-dir data/dem --out data/slope_maramures.tif
+python utils/0_slope.py --region maramures --dem-dir data/dem --out data/slope_maramures.tif
 ls -lh data/slope_maramures.tif
 ```
 
@@ -1456,10 +1458,10 @@ ls -lh data/slope_maramures.tif
 | komenda | musi pokazać |
 |---|---|
 | `pip install` | na końcu `Successfully installed ... rasterio-1.5.2 ...` (albo same `Requirement already satisfied`) |
-| `slope_map.py` | `Mozaic: (1, 2844, 8784)`; `Saved: data/slope_maramures.tif: 6153x2999, min=0.0° median=13.0° max=60.4°`; ` >15°: 43.7%, >20°: 28.9%, <5°: 22.0%` |
+| `0_slope.py` | `Mozaic: (1, 2844, 8784)`; `Saved: data/slope_maramures.tif: 6153x2999, min=0.0° median=13.0° max=60.4°`; ` >15°: 43.7%, >20°: 28.9%, <5°: 22.0%` |
 | `ls -lh` | ok. **61M** |
 
-ℹ️ Komentarz na górze `utils/slope_map.py` podaje nazwę `utils/slope.py` – plik nazywa się `slope_map.py`.
+ℹ️ Skrypt nazywał się wcześniej `utils/0_slope.py`; komentarz na jego górze podaje nazwę `utils/slope.py` – plik nazywa się `0_slope.py`.
 
 ### 33c. Punkty (`db/scripts/dziko_punkty.py`)
 
@@ -1637,11 +1639,110 @@ oraz proste literówki.
 ```bash
 docker compose exec -T db psql -U osm -d osm -v ON_ERROR_STOP=1 -f - < db/sql/search_places.sql
 ```
-Skrypt włącza rozszerzenie PostgreSQL `pg_trgm` i tworzy indeksy, które przyspieszają podpowiedzi oraz dopasowanie
-literówek. Pierwsze utworzenie indeksów może chwilę potrwać. Nie trzeba restartować Martina; backend ładuje nowy
-endpoint automatycznie.
+Skrypt buduje lokalną tabelę `app.search_places` z nazwami, kategoriami i gotowymi współrzędnymi, a następnie
+tworzy indeksy prefiksowe i `pg_trgm` do wyszukiwania oraz dopasowania literówek. Budowa może potrwać, bo geometrie
+i granice regionów są obliczane raz podczas tego kroku; samo wyszukiwanie nie wykonuje już tych obliczeń przy
+każdym wpisanym znaku. Powtórz krok po aktualizacji/importowaniu danych OSM albo przebudowaniu tabel miejsc,
+noclegów lub szlaków. Nie trzeba restartować Martina.
 
 Po uruchomieniu aplikacji wpisz co najmniej dwa znaki w wyszukiwarkę i wybierz wynik, aby przejść do miejsca na mapie.
+Wyszukiwanie od dwóch znaków używa indeksu prefiksowego; dopasowanie fragmentów nazw i literówek włącza się od
+trzech znaków. Przy tej samej zgodności nazwy wyniki miejscowości są sortowane wg typu: city, town, village,
+hamlet, a następnie mniejsze jednostki; obiekty niebędące miejscowościami są niżej.
+
+✅ **Gotowe.**
+
+
+---
+
+# CZĘŚĆ 8. Parki narodowe (krok 37)
+
+Dodane 29.11.2026. Tabela `app.parki` – parki narodowe z OSM, które dotykają trzech regionów (nazwa, strona
+internetowa, obszar). Gdy wyznaczona trasa przechodzi przez park, mapa pokazuje jego obrys (przerywana
+ciemnozielona linia), a panel boczny – informację z linkiem do strony parku (zasady: szlaki, opłaty, biwakowanie).
+
+Granice parków są pobierane z **Overpass API** (otwarta wyszukiwarka danych OSM), bo nasze pliki OSM obejmują tylko
+trzy regiony i granice parków wychodzących poza region (np. słowacki TANAP, Magurski, Munții Rodnei) są w nich
+ucięte. Strony parków, których nie ma w OSM, są wpisane w skrypcie (`STRONY`).
+
+**Co musi być spełnione:** krok 22 (trzy regiony w bazie), działa baza i Martin; dostęp do `overpass-api.de`.
+
+| element | gdzie |
+|---|---|
+| tabela `app.parki` | `db/scripts/parki.py` |
+| źródło Martina `parki` | `map/martin.yaml` |
+| warstwa `parki` (obrys, domyślnie pusty filtr) | `map/styles/liberty.json` |
+| parki na trasie: `POST /api/parks` | `backend/app/parks.py`, `backend/app/main.py` |
+| obrys i informacja w aplikacji | `frontend/src/App.tsx`, `MapView.tsx`, `sidebar.tsx` |
+
+
+---
+
+## Krok 37. Parki narodowe
+
+**Sprawdź przed:**
+```bash
+for s in https://overpass-api.de; do
+  curl -s -o /dev/null -w "%{http_code}\n" -A "Trail-Strider (projekt studencki)" \
+    --data-urlencode 'data=[out:json];rel(id:8009416);out ids;' "$s/api/interpreter"
+done
+```
+**Wymagane:** `200`. Serwer wymaga nagłówka `User-Agent` (bez niego odpowiada `406`); bywa chwilowo przeciążony
+(`502`, `504`) – wtedy spróbuj za kilka minut.
+
+**Wykonaj:**
+```bash
+source db/.venv/bin/activate
+python db/scripts/parki.py
+docker compose restart martin
+```
+Skrypt bierze z bazy numery relacji parków narodowych (`boundary=national_park` lub `protect_class=2`) dotykających
+regionów, pobiera z Overpass ich pełne granice, składa z nich obszary (`ST_BuildArea`) i zapisuje tabelę od nowa.
+Trwa do ok. minuty.
+
+**Wymagane (wynik skryptu):**
+```
+parki w bazie: 15
+pobrane z Overpass: 15
+  Babiogórski Park Narodowy                       34.0 km²  https://bgpn.gov.pl/
+  Gorczański Park Narodowy                        70.0 km²  https://www.gorczanskipark.pl/
+  Magurski Park Narodowy                         186.0 km²  http://www.magurskipn.pl
+  Ojcowski Park Narodowy                          22.0 km²  https://opn.gov.pl/
+  Parcul Național Munții Rodnei                  481.0 km²  https://www.parcrodna.ro/
+  Parcul Natural Munții Maramureșului           1069.0 km²  https://www.muntiimaramuresului.ro/
+  Park Narodowy Bory Tucholskie                   46.0 km²  https://pnbt.gov.pl
+  Pieniński Park Narodowy                         23.0 km²  https://piepn.gov.pl/
+  Pieninský národný park                          37.0 km²
+  Słowiński Park Narodowy                        323.0 km²  https://slowinskipn.pl/
+  Tatranský národný park                         743.0 km²  http://www.tanap.org/
+  Tatrzański Park Narodowy                       212.0 km²  https://tpn.pl/
+  Верховинський національний природний парк      146.0 km²  https://nppver.at.ua/
+  Національний природний парк «Черемоський»       76.0 km²  https://xn--e1aajedlonm8c5c.xn--j1amh/
+```
+ℹ️ Granice i strony pochodzą z aktualnych danych OSM (Overpass), więc przy późniejszym uruchomieniu mogą się nieco
+różnić (powierzchnia o kilka km², adres strony).
+
+❌ `HTTP Error 429` / `504` – serwer Overpass jest przeciążony; odczekaj minutę i uruchom ponownie.
+
+**Sprawdź po** (po ok. 30 s od restartu Martina):
+```bash
+docker compose logs martin --tail 25 | grep -E "WARN|ERROR"
+curl -s localhost:3000/parki | grep -o '"fields":{[^}]*}'
+curl -s -X POST localhost:8000/api/route -H "Content-Type: application/json" \
+  -d '{"points": [[20.0866, 49.2556], [20.0717, 49.2012]]}' \
+  | python3 -c "import json,sys; print(json.dumps({'path': json.load(sys.stdin)['route']}))" \
+  | curl -s -X POST localhost:8000/api/parks -H "Content-Type: application/json" -d @-; echo
+```
+Ostatnia komenda wyznacza trasę Palenica Białczańska → Morskie Oko i wysyła ją do `/api/parks`.
+
+**Wymagane:**
+| co | musi pokazać |
+|---|---|
+| logi Martina | nic |
+| pola | `"fields":{"nazwa":"text","www":"text"}` |
+| `/api/parks` | `[{"id":...,"name":"Tatrzański Park Narodowy","website":"https://tpn.pl/"}]` |
+| przeglądarka `localhost:5173` (`Ctrl+Shift+R`), ta sama trasa | przerywany obrys TPN na mapie (po oddaleniu widać cały park) i w panelu ramka „Trasa przechodzi przez park narodowy” z linkiem |
+| trasa poza parkiem (np. w Krakowie) | brak obrysu i ramki |
 
 ✅ **Gotowe.**
 
@@ -1742,9 +1843,11 @@ styles/liberty.json, fonts/*.ttf, sprites/ofm/*.svg ─────────�
 | `map/sprites/ofm/` | 264 ikonki SVG zestawu OpenFreeMap; licencje w `map/sprites/LICENSE.md` |
 | `db/sql/map_regions.sql` | obrysy regionów i maska (krok 27) |
 | `db/sql/trails.sql` | szlaki: tabele `app.trails` i `app.trail_segments` (krok 32) |
-| `utils/slope_map.py` | mapa nachylenia z Copernicus GLO-30 (krok 33b) |
+| `utils/0_slope.py` | mapa nachylenia z Copernicus GLO-30 (krok 33b) |
 | `db/scripts/dziko_punkty.py` | noclegi na dziko w Maramureșu: tabela `app.dziko_punkty` (krok 33c) |
 | `db/sql/miejsca.sql` | ciekawe miejsca: tabela `app.miejsca` (krok 35) |
+| `db/scripts/parki.py` | parki narodowe: tabela `app.parki`, granice z Overpass API (krok 37) |
+| `backend/app/parks.py` | parki narodowe na trasie: endpoint `POST /api/parks` (krok 37) |
 | `db/sql/search_places.sql` | indeksy wyszukiwania nazw OSM (krok 36) |
 | `backend/app/places.py` | lokalne wyszukiwanie nazw, miejscowości i literówek |
 | `frontend/src/components/map/Regions.ts` | lista regionów i adres Martina |

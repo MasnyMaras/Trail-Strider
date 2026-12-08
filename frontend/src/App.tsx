@@ -10,9 +10,9 @@ import SearchBar from "@/components/ui/search_bar"
 import ElevationProfile from "@/components/ui/elevation_profile.tsx";
 import type { RegionId } from "@/components/map/Regions"
 import type { PlaceSearchResult } from "@/api/places"
-import { calculateRoute, splitRouteByDays} from "@/api/routes"
+import { calculateRoute, splitRouteByDays, getParksOnRoute } from "@/api/routes"
 import { useEffect, useState, useCallback, useRef } from "react";
-import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment} from "@/types/route"
+import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute } from "@/types/route"
 
 export interface RoutePreferences {
     difficulty: number;
@@ -171,12 +171,27 @@ export function App() {
     const [routeResponse, setRouteResponse] = useState<RouteResponse | null>(null)
     const [routeError, setRouteError] = useState<string | null>(null)
     const [routeWarning, setRouteWarning] = useState<string | null>(null)
+    const [routeParks, setRouteParks] = useState<ParkOnRoute[]>([])
     const [isRouteLoading, setIsRouteLoading] = useState(false)
     const [regionId, setRegionId] = useState<RegionId>("malopolskie")
     const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(null)
     const [singlePointRole, setSinglePointRole] = useState<SinglePointRole>(null)
     const routeRequestRef = useRef<AbortController | null>(null)
     const segmentCacheRef = useRef(new Map<string, CachedSegment>())
+
+    // parki narodowe na trasie
+    useEffect(() => {
+        const path = routeResponse?.route
+        if (!path) {
+            setRouteParks([])
+            return
+        }
+        const abortController = new AbortController()
+        getParksOnRoute(path, abortController.signal)
+            .then(setRouteParks)
+            .catch(() => { if (!abortController.signal.aborted) setRouteParks([]) })
+        return () => abortController.abort()
+    }, [routeResponse?.route])
 
     const [points, setPoints] = useState<RoutePoint[]>([
         { id: "start-initial", value: "" },
@@ -320,8 +335,6 @@ export function App() {
             let result;
             const relaxedTmax = Math.max(limits.tmax * 1.6, Math.ceil(avgDayHours * 2.5), 16);
 
-            // Jeśli średnia mieści się w limicie poziomu, najpierw próbujemy ze ścisłym tmax,
-            // a w razie braku podziału automatycznie przeliczamy z rozszerzonym tmax
             if (avgDayHours * 1.15 <= limits.tmax) {
                 try {
                     result = await splitRouteByDays({ ...basePayload, tmax: limits.tmax });
@@ -358,17 +371,25 @@ export function App() {
                     `Trasa jest zbyt krótka aby wyznaczyć podział na dni. Wydłuż trasę lub zmniejsz liczbę dni.`
                 );
             }
-            setRouteError(
-                error instanceof Error
-                    ? error.message
-                    : "Nie udało się podzielić trasy na dni."
-            );
+            else {
+                setRouteError(
+                    error instanceof Error
+                        ? error.message
+                        : "Nie udało się podzielić trasy na dni."
+                );
+            }
         } finally {
             setIsRouteLoading(false);
         }
     };
 
-    const handleSaveGpx = (selectedDayIndices: number[]) => {
+    const handleSaveGpx = (selectedDayIndices: number[], baseFileName = "trasa") => {
+        const safeBaseName =
+            baseFileName
+                .trim()
+                .replace(/\.gpx$/i, "")
+                .replace(/[<>:"/\\|?*]+/g, "_") || "trasa";
+
         let gpxContent: string | undefined;
         let fileName = "trasa.gpx";
 
@@ -380,17 +401,17 @@ export function App() {
 
             if (selectedSegments.length === splitDays.length && splitGpx) {
                 gpxContent = splitGpx;
-                fileName = "trasa_cala.gpx";
+                fileName = `${safeBaseName}.gpx`;
             } else if (selectedSegments.length > 0) {
                 gpxContent = createGpxFromDays(selectedSegments);
                 fileName =
                     selectedSegments.length === 1
-                        ? `trasa_dzien_${selectedSegments[0].day}.gpx`
-                        : `trasa_dni_${selectedSegments.map((d) => d.day).join("_")}.gpx`;
+                        ? `${safeBaseName}_dzien_${selectedSegments[0].day}.gpx`
+                        : `${safeBaseName}_dni_${selectedSegments.map((d) => d.day).join("_")}.gpx`;
             }
         } else if (routeResponse) {
             gpxContent = routeResponse.gpx || createGpxFromRoute(routeResponse.route);
-            fileName = "trasa.gpx";
+            fileName = `${safeBaseName}.gpx`;
         }
 
         if (!gpxContent) {
@@ -632,6 +653,7 @@ export function App() {
                             onRemovePoint={handleRemovePoint}
                             routeGeoJson={routeResponse?.route}
                             splitDays={splitDays}
+                            parkIds={routeParks.map((park) => park.id)}
                         />
                         <Sidebar
                             isOpen={isSidebarOpen}
@@ -656,6 +678,7 @@ export function App() {
                             totalDurationSeconds={routeResponse?.estimated_duration_seconds}
                             splitDays={splitDays}
                             routeWarning={routeWarning}
+                            parks={routeParks}
                         />
                         <TrailPreferences
                             isOpen={isPreferencesOpen}

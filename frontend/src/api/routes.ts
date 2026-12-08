@@ -6,6 +6,8 @@ import type {
     LodgingsRawResponse,
     PlanRequest,
     ParsedDaySegment,
+    ParkOnRoute,
+    RouteGeoJson,
 } from "@/types/route"
 
 function isRouteResponse(value: unknown): value is RouteResponse {
@@ -155,4 +157,16 @@ export async function splitRouteByDays(
         gpx: raw.gpx,
         fullPath: raw.path,
     }
+}
+
+// parki narodowe na trasie
+export async function getParksOnRoute(path: RouteGeoJson, signal?: AbortSignal): Promise<ParkOnRoute[]> {
+    const response = await fetch("/api/parks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path }),
+        signal,
+    })
+    if (!response.ok) return []
+    return response.json()
 }

@@ -5,11 +5,12 @@ interface SaveRouteProps {
     isOpen: boolean;
     onClose: () => void;
     daysCount: number;
-    onSave: (selectedDays: number[]) => void;
+    onSave: (selectedDays: number[], fileName: string) => void;
 }
 
 export default function SaveRoute({ isOpen, onClose, daysCount, onSave }: SaveRouteProps) {
     const [selectedDays, setSelectedDays] = useState<number[]>([]);
+    const [fileName, setFileName] = useState<string>("trasa");
     const [isSaveError, setIsSaveError] = useState<boolean>(false);
 
 
@@ -33,7 +34,8 @@ export default function SaveRoute({ isOpen, onClose, daysCount, onSave }: SaveRo
             setIsSaveError(true)
             return;
         }
-        onSave(selectedDays);
+        const cleanedName = fileName.trim().replace(/\.gpx$/i, "") || "trasa";
+        onSave(selectedDays, cleanedName);
         onClose();
     };
 
@@ -55,6 +57,23 @@ export default function SaveRoute({ isOpen, onClose, daysCount, onSave }: SaveRo
                 <h2 className="mb-4 mt-2 text-center font-['Luckiest_Guy'] text-4xl tracking-wide text-green-700 drop-shadow-sm uppercase">
                     Zapisz plik GPX
                 </h2>
+                <div className="mb-4 flex flex-col">
+                    <div className="rounded-xl border border-white/60 bg-white px-4 py-2.5 shadow-sm transition-all duration-300 focus-within:border-green-700 focus-within:shadow-md">
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Nazwa pliku
+                        </label>
+                        <div className="flex items-center gap-1">
+                            <input
+                                type="text"
+                                value={fileName}
+                                onChange={(e) => setFileName(e.target.value)}
+                                placeholder="trasa"
+                                className="w-full bg-transparent text-sm font-medium text-slate-800 placeholder:text-slate-300 focus:outline-none"
+                            />
+                            <span className="text-xs font-semibold text-slate-400">.gpx</span>
+                        </div>
+                    </div>
+                </div>
 
                 {daysCount > 0 ? (
                     <>

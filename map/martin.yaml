@@ -55,7 +55,7 @@ postgres:
         woda_odl_m: float4
         www: text
         telefon: text
-    miejsca:                   # ciekawe miejsca: szczyty, przełęcze, doliny itd. (db/sql/miejsca.sql)
+    miejsca:                   # ciekawe miejsca
       schema: app
       table: miejsca
       srid: 3857
@@ -64,7 +64,16 @@ postgres:
       properties:
         rodzaj: text
         nazwa: text
-        wysokosc: int4  
+        wysokosc: int4
+    parki:                     # parki narodowe
+      schema: app
+      table: parki
+      srid: 3857
+      geometry_column: geom
+      id_column: id
+      properties:
+        nazwa: text
+        www: text
 
 # podkład: każdy plik *.mbtiles z folderu to osobne źródło (nazwa = nazwa pliku)
 mbtiles:
