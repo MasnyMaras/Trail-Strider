@@ -18,6 +18,7 @@ app = FastAPI(title="Trail-Strider API")
 logger = logging.getLogger(__name__)
 
 MAX_LODGING_BUFFER_M = 15000
+MAX_DAYS = 10
 BUFFER_FACTORS = (1, 2, 3)
 
 def _is_no_lodgings(e: HTTPException) -> bool:
@@ -36,7 +37,8 @@ class RouteRequestFIXME(BaseModel):
 
 class PlanRequest(BaseModel):
     path: dict[str, Any]    # GeoJSON from /api/route
-    n: int = Field(ge=1, le=30)    # number of days
+    points: list[tuple[float, float]] | None = None  # route points
+    n: int = Field(ge=1, le=MAX_DAYS)    # number of days
     tmax: float = Field(gt=0)    # max time for one fragment [h]
     beta: float = Field(0.15, ge=0.0, le=0.5)  # safety margin
     level: Literal["b", "i", "a"] = "i"
@@ -120,9 +122,23 @@ def _route_geometry(geojson: dict) -> dict:
     except (KeyError, IndexError, TypeError):
         raise HTTPException(status_code=422, detail="invalid path geojson")
 
+def _plan_path(req: PlanRequest) -> dict:
+    if req.profile_flag == "n":
+        return req.path
+    if not req.points or len(req.points) < 2:
+        raise HTTPException(status_code=422, detail="Do wyznaczenia trasy na dziko potrzebne są co najmniej 2 punkty trasy.")
+    route = get_route(req.points, "m", req.profile_flag)
+    try:
+        geojson = route["route"]
+        _ = geojson["features"][0]["geometry"]["coordinates"]
+    except (KeyError, IndexError, TypeError):
+        raise HTTPException(status_code=502, detail="invalid route from routing service")
+    return geojson
+
 @app.post("/api/plan")
 def plan_lodgings(req: PlanRequest):
-    geometry = _route_geometry(req.path)
+    path = _plan_path(req)
+    geometry = _route_geometry(path)
     buffers = list(dict.fromkeys(min(req.buffer_m * f, MAX_LODGING_BUFFER_M) for f in BUFFER_FACTORS))
     last_error, prev_count = None, -1
     for buffer_m in buffers:
@@ -139,7 +155,7 @@ def plan_lodgings(req: PlanRequest):
 
         db_lodgings = json.loads(json.dumps(db_lodgings, default=float))
         try:
-            result = get_lodgings(req.path, db_lodgings, req.n, req.tmax, req.beta, req.level, req.profile_flag)
+            result = get_lodgings(path, db_lodgings, req.n, req.tmax, req.beta, req.level, req.profile_flag)
         except HTTPException as e:
             if _is_no_lodgings(e):
                 last_error = e

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X, Route, BedSingle, Home, Tent, TreePine, Signpost, Map, Footprints } from "lucide-react";
+import { X, Route, BedSingle, Home, Tent, TreePine, Footprints } from "lucide-react";
 
 const DIFFICULTY_OPTIONS = [
     { id: 1, label: "początkujący" },
@@ -13,86 +13,69 @@ const ACCOMMODATION_OPTIONS = [
     { id: 4, label: "na dziko", icon: TreePine }
 ];
 
-const ROAD_TYPE_OPTIONS = [
-    { id: 1, label: "Droga", icon: Map },
-    { id: 2, label: "Szlak Tursystyczny", icon: Signpost },
-    { id: 3, label: "Na dziko", icon: Footprints }
-];
+export const MIN_DAYS = 1;
+export const MAX_DAYS = 10;
+
+export interface TrailPreferencesValue {
+    difficulty: number;
+    days: number;
+    accommodation: number[];
+    offTrail: boolean;
+}
+
 interface TrailPreferencesProps {
     isOpen: boolean;
     onClose: () => void;
-    onSubmit: (preferences: {
-        difficulty: number;
-        days: number;
-        accommodation: number[];
-        roadType: number[]
-    }) => void;
+    onSubmit: (preferences: TrailPreferencesValue) => void;
+    initialPreferences?: TrailPreferencesValue | null;
 }
+
+const defaultAccommodation = ACCOMMODATION_OPTIONS.map(opt => opt.id);
 
 export default function TrailPreferences({
                                              isOpen,
                                              onClose,
                                              onSubmit,
+                                             initialPreferences,
                                          }: TrailPreferencesProps) {
-    const [difficulty, setDifficulty] = useState<number>(1);
-    const [days, setDays] = useState<number | "">(1);
+    const [difficulty, setDifficulty] = useState<number>(initialPreferences?.difficulty ?? 1);
+    const [days, setDays] = useState<number | "">(initialPreferences?.days ?? 1);
+    const [accommodation, setAccommodation] = useState<number[]>(initialPreferences?.accommodation ?? defaultAccommodation);
+    const [offTrail, setOffTrail] = useState<boolean>(initialPreferences?.offTrail ?? false);
 
     const [isDayError, setIsDayError] = useState<boolean>(false);
     const [isAccError, setIsAccError] = useState<boolean>(false);
-    const [isRoadError, setIsRoadError] = useState<boolean>(false);
-
-    const defaultAccommodation = ACCOMMODATION_OPTIONS.map(opt => opt.id);
-    const defaultRoadType = ROAD_TYPE_OPTIONS.map(opt => opt.id);
-
-    const [accommodation, setAccommodation] = useState<number[]>(defaultAccommodation);
-    const [roadType, setRoadType] = useState<number[]>(defaultRoadType);
 
     if (!isOpen) return null;
 
+    const isDaysInvalid = (value: number | "") =>
+        value === "" || !Number.isInteger(value) || value < MIN_DAYS || value > MAX_DAYS;
+
     const handleClose = () => {
-        setDifficulty(1);
-        setDays(1);
-        setIsDayError(false);
-        setIsAccError(false);
-        setIsRoadError(false);
-        setAccommodation(defaultAccommodation);
-        setRoadType(defaultRoadType);
         onClose();
     };
 
     const handleSubmit = () => {
-        const daysInvalid = days === "" || days < 1;
+        const daysInvalid = isDaysInvalid(days);
         const accInvalid = accommodation.length === 0;
-        const roadInvalid = roadType.length === 0;
 
         setIsDayError(daysInvalid);
         setIsAccError(accInvalid);
-        setIsRoadError(roadInvalid);
 
-        if (daysInvalid || accInvalid || roadInvalid) {
+        if (daysInvalid || accInvalid) {
             return;
         }
 
-        const submittedDays = days;
-
-        setDifficulty(1);
-        setDays(1);
-        setIsDayError(false);
-        setIsAccError(false);
-        setIsRoadError(false);
-        setAccommodation(defaultAccommodation);
-        setRoadType(defaultRoadType);
-
         onSubmit({
             difficulty,
-            days: submittedDays,
+            days: days as number,
             accommodation,
-            roadType
+            offTrail,
         });
     };
 
     const handleBlur = () => {
-        if (days === "" || days < 1) {
+        if (isDaysInvalid(days)) {
             setIsDayError(true);
         }
     };
@@ -102,14 +85,6 @@ export default function TrailPreferences({
             const newAcc = prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id];
             if (newAcc.length > 0) setIsAccError(false);
             return newAcc;
-        });
-    };
-
-    const toggleRoadType = (id: number) => {
-        setRoadType(prev => {
-            const newRoad = prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id];
-            if (newRoad.length > 0) setIsRoadError(false);
-            return newRoad;
         });
     };
 
@@ -168,11 +143,14 @@ export default function TrailPreferences({
                             </label>
                             <input
                                 type="number"
-                                min="1"
+                                min={MIN_DAYS}
+                                max={MAX_DAYS}
+                                step={1}
                                 value={days}
                                 onChange={(e) => {
                                     const val = e.target.value;
-                                    setDays(val === "" ? "" : parseInt(val));
+                                    const parsed = parseInt(val, 10);
+                                    setDays(val === "" || Number.isNaN(parsed) ? "" : Math.min(parsed, MAX_DAYS));
                                     setIsDayError(false);
                                 }}
                                 onBlur={handleBlur}
@@ -181,7 +159,7 @@ export default function TrailPreferences({
                         </div>
                         {isDayError && (
                             <p className="mt-1.5 pl-2 text-xs font-medium text-red-500">
-                                minimalna ilość dni 1
+                                liczba dni od {MIN_DAYS} do {MAX_DAYS}
                             </p>
                         )}
                     </div>
@@ -234,51 +212,30 @@ export default function TrailPreferences({
                     </div>
 
                     <div className="flex flex-col">
-                        <div className={`rounded-xl border bg-white p-4 shadow-sm transition-all duration-300 ${
-                            isRoadError ? "border-red-500" : "border-white/60"
-                        }`}>
-                            <label className={`mb-3 block text-[10px] font-bold uppercase tracking-wider ${isRoadError ? "text-red-500" : "text-slate-500"}`}>
-                                Typ drogi
-                            </label>
-                            <div className="flex flex-col gap-2.5">
-                                {ROAD_TYPE_OPTIONS.map((option) => {
-                                    const isChecked = roadType.includes(option.id);
-                                    const Icon = option.icon;
-
-                                    return (
-                                        <button
-                                            key={option.id}
-                                            type="button"
-                                            onClick={() => toggleRoadType(option.id)}
-                                            className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 transition-colors duration-200 ${
-                                                isChecked ? 'bg-slate-100/80' : 'hover:bg-slate-50'
-                                            }`}
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <Icon className={`h-5 w-5 ${isChecked ? 'text-green-700' : 'text-slate-400'}`} strokeWidth={isChecked ? 2.5 : 2} />
-                                                <span className={`text-sm capitalize ${isChecked ? 'font-semibold text-slate-800' : 'font-medium text-slate-600'}`}>
-                                                    {option.label}
-                                                </span>
-                                            </div>
-
-                                            <div className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-300 ease-in-out ${
-                                                isChecked ? "bg-green-700" : "bg-slate-300"
-                                            }`}>
-                                                <span className={`flex h-4 w-4 transform items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 ease-in-out ${
-                                                    isChecked ? "translate-x-6" : "translate-x-1"
-                                                }`}>
-                                                </span>
-                                            </div>
-                                        </button>
-                                    );
-                                })}
+                        <button
+                            type="button"
+                            onClick={() => setOffTrail(prev => !prev)}
+                            aria-pressed={offTrail}
+                            className="flex w-full items-center justify-between rounded-xl border border-white/60 bg-white px-4 py-3 shadow-sm transition-colors duration-200 hover:bg-slate-50"
+                        >
+                            <div className="flex items-center gap-3 text-left">
+                                <Footprints className={`h-5 w-5 shrink-0 ${offTrail ? 'text-green-700' : 'text-slate-400'}`} strokeWidth={offTrail ? 2.5 : 2} />
+                                <div className="flex flex-col">
+                                    <span className={`text-sm ${offTrail ? 'font-semibold text-slate-800' : 'font-medium text-slate-600'}`}>
+                                        Trasa na dziko
+                                    </span>
+                                </div>
                             </div>
-                        </div>
-                        {isRoadError && (
-                            <p className="mt-1.5 pl-2 text-xs font-medium text-red-500">
-                                wymagany minimum 1 typ drogi
-                            </p>
-                        )}
+
+                            <div className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-300 ease-in-out ${
+                                offTrail ? "bg-green-700" : "bg-slate-300"
+                            }`}>
+                                <span className={`flex h-4 w-4 transform items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 ease-in-out ${
+                                    offTrail ? "translate-x-6" : "translate-x-1"
+                                }`}>
+                                </span>
+                            </div>
+                        </button>
                     </div>
 
                 </div>

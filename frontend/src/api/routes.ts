@@ -7,6 +7,7 @@ import type {
     PlanRequest,
     ParsedDaySegment,
     ParkOnRoute,
+    SplitSummary,
     RouteGeoJson,
 } from "@/types/route"
 
@@ -135,10 +136,33 @@ function parseSplitResponse(raw: LodgingsRawResponse): ParsedDaySegment[] {
     return days
 }
 
+function profileFromCoords(coords: ElevationCoordinates[]): ElevationPoint[] {
+    let cumDist = 0
+    return coords.map((coord, idx) => {
+        if (idx > 0) cumDist += haversineMeters(coords[idx - 1], coord)
+        return { distance_meters: cumDist, elevation_meters: coord[2] ?? 0 }
+    })
+}
+
+function parseSplitSummary(raw: LodgingsRawResponse): SplitSummary {
+    const elevationProfile =
+        raw.elevation_profile && raw.elevation_profile.length > 0
+            ? raw.elevation_profile
+            : profileFromCoords(raw.path.features[0]?.geometry.coordinates ?? [])
+    const lastDistance = elevationProfile[elevationProfile.length - 1]?.distance_meters ?? 0
+    return {
+        totalDistanceMeters: raw.dL ?? lastDistance,
+        totalDurationSeconds: (raw.approx_t ?? 0) * 3600,
+        ascentMeters: raw.asc ?? 0,
+        descentMeters: raw.desc ?? 0,
+        elevationProfile,
+    }
+}
+
 export async function splitRouteByDays(
     payload: PlanRequest,
     signal?: AbortSignal
-): Promise<{ days: ParsedDaySegment[]; gpx: string; fullPath: LodgingsRawResponse["path"] }> {
+): Promise<{ days: ParsedDaySegment[]; gpx: string; fullPath: LodgingsRawResponse["path"]; summary: SplitSummary }> {
     const response = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -148,7 +172,11 @@ export async function splitRouteByDays(
 
     if (!response.ok) {
         const errorBody = await response.json().catch(() => ({}))
-        throw new Error(errorBody.detail || "Nie udało się podzielić trasy na dni.")
+        throw new Error(
+            typeof errorBody.detail === "string"
+                ? errorBody.detail
+                : "Nie udało się podzielić trasy na dni.",
+        )
     }
 
     const raw: LodgingsRawResponse = await response.json()
@@ -156,6 +184,7 @@ export async function splitRouteByDays(
         days: parseSplitResponse(raw),
         gpx: raw.gpx,
         fullPath: raw.path,
+        summary: parseSplitSummary(raw),
     }
 }
 

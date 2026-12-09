@@ -31,30 +31,30 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-                                isOpen,
-                                onToggle,
-                                points,
-                                onAddStop,
-                                onRemoveStop,
-                                onUpdatePointValue,
-                                onReorderPoints,
-                                singlePointRole,
-                                isAutoMode,
-                                onAutoModeToggle,
-                                onOpenPreferences,
-                                onOpenSaveRoute,
-                                //routePreferences,
-                                //routeStats,
-                                //onCalculateRoute,
-                                isRouteLoading,
-                                routeError,
-                                elevationProfile,
-                                totalDistanceMeters,
-                                totalDurationSeconds,
-                                splitDays,
-                                routeWarning,
-                                parks = [],
-}: SidebarProps) {
+                                    isOpen,
+                                    onToggle,
+                                    points,
+                                    onAddStop,
+                                    onRemoveStop,
+                                    onUpdatePointValue,
+                                    onReorderPoints,
+                                    singlePointRole,
+                                    isAutoMode,
+                                    onAutoModeToggle,
+                                    onOpenPreferences,
+                                    onOpenSaveRoute,
+                                    //routePreferences,
+                                    //routeStats,
+                                    //onCalculateRoute,
+                                    isRouteLoading,
+                                    routeError,
+                                    elevationProfile,
+                                    totalDistanceMeters,
+                                    totalDurationSeconds,
+                                    splitDays,
+                                    routeWarning,
+                                    parks = [],
+                                }: SidebarProps) {
 
 
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -271,9 +271,9 @@ export default function Sidebar({
                     {/*    {isRouteLoading ? "Wyznaczanie trasy..." : "Wyznacz trasę"}*/}
                     {/*</button>*/}
                     {routeError && (
-                        <p className="mt-2 px-2 text-center text-xs font-medium text-red-500">
+                        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2.5 text-xs font-medium text-amber-900 shadow-xs">
                             {routeError}
-                        </p>
+                        </div>
                     )}
                     {routeWarning && (
                         <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2.5 text-xs font-medium text-amber-900 shadow-xs">

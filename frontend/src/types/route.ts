@@ -17,9 +17,12 @@ export type ElevationCoordinates = [
     elevation: number,
 ]
 
+export type ProfileFlag = "n" | "w"
+
 export interface RouteRequest {
     points: Coordinates[]
     mode: "m" | "a"
+    profile_flag?: ProfileFlag
 }
 
 export interface ElevationPoint {
@@ -68,6 +71,8 @@ export interface LodgingItem {
 
 export interface PlanRequest {
     path: RouteGeoJson
+    points?: Coordinates[]
+    profile_flag?: ProfileFlag
     n: number
     tmax: number
     beta?: number
@@ -85,9 +90,18 @@ export interface LodgingsRawResponse {
     total_cost: number
     asc: number
     desc: number
+    elevation_profile?: ElevationPoint[]
     path: RouteGeoJson
     gpx: string
     lodgings: LodgingItem[]
+}
+
+export interface SplitSummary {
+    totalDistanceMeters: number
+    totalDurationSeconds: number
+    ascentMeters: number
+    descentMeters: number
+    elevationProfile: ElevationPoint[]
 }
 
 export interface ParsedDaySegment {
@@ -105,4 +119,8 @@ export const DAY_COLORS = [
     "#9333ea", // Dzień 4 - fioletowy
     "#e11d48", // Dzień 5 - czerwony
     "#0891b2", // Dzień 6 - cyjan
+    "#65a30d", // Dzień 7 - limonkowy
+    "#db2777", // Dzień 8 - różowy
+    "#4f46e5", // Dzień 9 - indygo
+    "#78350f", // Dzień 10 - brązowy
 ]

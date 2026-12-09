@@ -9,6 +9,8 @@ import { DAY_COLORS, type Coordinates, type RoutePoint, type RouteGeoJson, type 
 import type { PlaceSearchResult } from "@/api/places"
 import { INFO_LAYERS, featureInfo } from "./FeatureInfo"
 
+const LODGING_BED_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8"/><path d="M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M3 18h18"/></svg>`
+
 const REGION_SOURCE_NAMES: Record<RegionId, string> = {
     malopolskie: "województwo małopolskie",
     pomorskie: "województwo pomorskie",
@@ -208,17 +210,17 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
                 </div>
                 <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-100">
                   ${
-                        !hasStart
-                            ? `<button id="btn-start" class="w-full rounded-md bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800 transition">Ustaw jako Start</button>`
-                            : !hasEnd
-                                ? `
+                !hasStart
+                    ? `<button id="btn-start" class="w-full rounded-md bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800 transition">Ustaw jako Start</button>`
+                    : !hasEnd
+                        ? `
                         <button id="btn-end" class="w-full rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 transition">Ustaw jako Cel</button>
                       `
-                                : `
+                        : `
                         <button id="btn-middle" class="w-full rounded-md bg-green-700 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-green-800 transition">Dodaj do trasy</button>
                         <button id="btn-end" class="w-full rounded-md bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 transition">Zmień cel na ten punkt</button>
                       `
-                    }
+            }
                 </div>
       `
 
@@ -420,9 +422,9 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
 
                 const dayColor = DAY_COLORS[index % DAY_COLORS.length]
                 const el = document.createElement("div")
-                el.className = "flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-lg cursor-pointer"
+                el.className = "flex h-8 w-8 items-center justify-center rounded-full border-2 border-white text-white shadow-lg cursor-pointer"
                 el.style.backgroundColor = dayColor
-                el.innerText = "🛏️"
+                el.innerHTML = LODGING_BED_SVG
 
                 const popup = new Popup({ offset: 15 }).setHTML(`
                     <div class="p-1 font-sans">

@@ -3,7 +3,7 @@ import Header from "@/components/ui/header"
 import MapView from "@/components/map/MapView"
 import Footer from "@/components/ui/footer"
 import Sidebar from "@/components/ui/sidebar"
-import TrailPreferences from "@/components/ui/trail_preferences"
+import TrailPreferences, { type TrailPreferencesValue } from "@/components/ui/trail_preferences"
 import SaveRoute from "@/components/ui/save_route"
 import NotFound from "@/components/ui/not_found"
 import SearchBar from "@/components/ui/search_bar"
@@ -12,14 +12,9 @@ import type { RegionId } from "@/components/map/Regions"
 import type { PlaceSearchResult } from "@/api/places"
 import { calculateRoute, splitRouteByDays, getParksOnRoute } from "@/api/routes"
 import { useEffect, useState, useCallback, useRef } from "react";
-import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute } from "@/types/route"
+import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute, RouteGeoJson, SplitSummary } from "@/types/route"
 
-export interface RoutePreferences {
-    difficulty: number;
-    days: number;
-    accommodation: number[];
-    roadType: number[];
-}
+export type RoutePreferences = TrailPreferencesValue;
 export interface DayStat {
     distance?: number;
     time?: string;
@@ -107,8 +102,10 @@ const DIFFICULTY_TO_LEVEL: Record<number, "b" | "i" | "a"> = {
 const LEVEL_TIME_LIMITS: Record<"b" | "i" | "a", { label: string; tmin: number; tmax: number }> = {
     b: { label: "początkujący", tmin: 4, tmax: 6 },
     i: { label: "średni", tmin: 5, tmax: 8 },
-    a: { label: "zaawansowany", tmin: 7, tmax: 11 },
+    a: { label: "zaawansowany", tmin: 7, tmax: 15 },
 };
+
+const BACKEND_MAX_TMAX = 24;
 const ACCOMMODATION_ID_TO_TYPES: Record<number, string[]> = {
     1: ["hotel", "kwatera", "hostel"],
     2: ["schronisko", "chatka"],
@@ -167,11 +164,13 @@ export function App() {
     const [routeStats, setRouteStats] = useState<DayStat[] | null>(null)
     const [splitDays, setSplitDays] = useState<ParsedDaySegment[] | null>(null)
     const [splitGpx, setSplitGpx] = useState<string | null>(null)
+    const [splitSummary, setSplitSummary] = useState<SplitSummary | null>(null)
+    const [splitPath, setSplitPath] = useState<RouteGeoJson | null>(null)
     const [isSaveRouteOpen, setIsSaveRouteOpen] = useState(false)
     const [routeResponse, setRouteResponse] = useState<RouteResponse | null>(null)
     const [routeError, setRouteError] = useState<string | null>(null)
     const [routeWarning, setRouteWarning] = useState<string | null>(null)
-    const [routeParks, setRouteParks] = useState<ParkOnRoute[]>([])
+    const [parksResult, setParksResult] = useState<{ path: RouteGeoJson; parks: ParkOnRoute[] } | null>(null)
     const [isRouteLoading, setIsRouteLoading] = useState(false)
     const [regionId, setRegionId] = useState<RegionId>("malopolskie")
     const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(null)
@@ -179,19 +178,23 @@ export function App() {
     const routeRequestRef = useRef<AbortController | null>(null)
     const segmentCacheRef = useRef(new Map<string, CachedSegment>())
 
-    // parki narodowe na trasie
+    const clearSplit = () => {
+        setSplitDays(null)
+        setSplitGpx(null)
+        setSplitSummary(null)
+        setSplitPath(null)
+    }
+
+    const parksPath = splitPath ?? routeResponse?.route
+    const routeParks = parksPath && parksResult?.path === parksPath ? parksResult.parks : []
     useEffect(() => {
-        const path = routeResponse?.route
-        if (!path) {
-            setRouteParks([])
-            return
-        }
+        if (!parksPath) return
         const abortController = new AbortController()
-        getParksOnRoute(path, abortController.signal)
-            .then(setRouteParks)
-            .catch(() => { if (!abortController.signal.aborted) setRouteParks([]) })
+        getParksOnRoute(parksPath, abortController.signal)
+            .then((parks) => setParksResult({ path: parksPath, parks }))
+            .catch(() => { if (!abortController.signal.aborted) setParksResult({ path: parksPath, parks: [] }) })
         return () => abortController.abort()
-    }, [routeResponse?.route])
+    }, [parksPath])
 
     const [points, setPoints] = useState<RoutePoint[]>([
         { id: "start-initial", value: "" },
@@ -261,8 +264,7 @@ export function App() {
         setRouteResponse(null)
         setRouteError(null)
         setRouteStats(null)
-        setSplitDays(null)
-        setSplitGpx(null)
+        clearSplit()
         setRouteWarning(null)
         segmentCacheRef.current.clear()
     }
@@ -322,8 +324,13 @@ export function App() {
                     (id) => ACCOMMODATION_ID_TO_TYPES[id] ?? []
                 );
 
+        const profileFlag = preferencesData.offTrail ? "w" as const : "n" as const;
+        const orderedPoints = routeResponse.waypoints;
+
         const basePayload = {
             path: routeResponse.route,
+            points: orderedPoints,
+            profile_flag: profileFlag,
             n: preferencesData.days,
             beta: 0.15,
             level,
@@ -333,7 +340,10 @@ export function App() {
 
         try {
             let result;
-            const relaxedTmax = Math.max(limits.tmax * 1.6, Math.ceil(avgDayHours * 2.5), 16);
+            const relaxedTmax = Math.min(
+                BACKEND_MAX_TMAX,
+                Math.max(limits.tmax * 1.6, Math.ceil(avgDayHours * 2.5), 16),
+            );
 
             if (avgDayHours * 1.15 <= limits.tmax) {
                 try {
@@ -347,6 +357,8 @@ export function App() {
 
             setSplitDays(result.days);
             setSplitGpx(result.gpx);
+            setSplitSummary(result.summary);
+            setSplitPath(result.fullPath);
 
             const dayTimes = result.days.map((d) => d.durationHours);
             const maxDay = Math.max(...dayTimes);
@@ -354,7 +366,7 @@ export function App() {
 
             if (maxDay > limits.tmax && minDay < limits.tmin) {
                 setRouteWarning(
-                    `Część dni wykracza poza zalecany czas dla poziomu ${limits.label} (${limits.tmin}–${limits.tmax} h/dzień.`
+                    `Część dni wykracza poza zalecany czas dla poziomu ${limits.label} (${limits.tmin}–${limits.tmax} h/dzień).`
                 );
             } else if (maxDay > limits.tmax) {
                 setRouteWarning(
@@ -366,18 +378,12 @@ export function App() {
                 );
             }
         } catch (error) {
-            if (avgDayHours < limits.tmin) {
-                setRouteWarning(
-                    `Trasa jest zbyt krótka aby wyznaczyć podział na dni. Wydłuż trasę lub zmniejsz liczbę dni.`
-                );
-            }
-            else {
-                setRouteError(
-                    error instanceof Error
-                        ? error.message
-                        : "Nie udało się podzielić trasy na dni."
-                );
-            }
+            clearSplit();
+            setRouteError(
+                error instanceof Error
+                    ? error.message
+                    : "Nie udało się podzielić trasy na dni."
+            );
         } finally {
             setIsRouteLoading(false);
         }
@@ -455,7 +461,7 @@ export function App() {
                 }, abortController.signal)
 
                 if (!abortController.signal.aborted) {
-                setRouteResponse(response)
+                    setRouteResponse(response)
                 }
                 return
             }
@@ -583,12 +589,14 @@ export function App() {
         const timeoutId = setTimeout(() => {
             setSplitDays(null);
             setSplitGpx(null);
+            setSplitSummary(null);
+            setSplitPath(null);
             setRouteWarning(null);
             setRoutePreferences(null);
             if (validCoords.length >= 2) {
                 void handleCalculateRoute();
             } else {
-                    setRouteResponse(null)
+                setRouteResponse(null)
             }
         }, 400);
 
@@ -630,7 +638,7 @@ export function App() {
                             <ElevationProfile data={routeResponse?.elevation_profile} />
                         </div>
                     </div>
-                //================================
+                    //================================
                 ) : isNotFoundView ? (
                     <NotFound onGoHome={handleGoHome} />
                 ) : (
@@ -673,14 +681,16 @@ export function App() {
                             onCalculateRoute={handleCalculateRoute}
                             isRouteLoading={isRouteLoading}
                             routeError={routeError}
-                            elevationProfile={routeResponse?.elevation_profile}
-                            totalDistanceMeters={routeResponse?.total_distance_meters}
-                            totalDurationSeconds={routeResponse?.estimated_duration_seconds}
+                            elevationProfile={splitSummary?.elevationProfile ?? routeResponse?.elevation_profile}
+                            totalDistanceMeters={splitSummary?.totalDistanceMeters ?? routeResponse?.total_distance_meters}
+                            totalDurationSeconds={splitSummary?.totalDurationSeconds ?? routeResponse?.estimated_duration_seconds}
                             splitDays={splitDays}
                             routeWarning={routeWarning}
                             parks={routeParks}
                         />
                         <TrailPreferences
+                            key={isPreferencesOpen ? "preferences-open" : "preferences-closed"}
+                            initialPreferences={routePreferences}
                             isOpen={isPreferencesOpen}
                             onClose={() => setIsPreferencesOpen(false)}
                             onSubmit={handlePreferencesSubmit}/>
