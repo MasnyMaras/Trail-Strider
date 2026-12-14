@@ -63,6 +63,20 @@ def health_db():
 
 @app.get("/api/places/search")
 def search_places(q: str = Query(min_length=2, max_length=100)):
+    """Search places by name for the frontend search bar (autocomplete).
+
+    Args:
+        q: Search text, 2-100 characters. Leading/trailing spaces are ignored.
+
+    Returns:
+        Up to 12 matches as returned by ``app.places.search_places``
+        (name, category, region, region_id, longitude, latitude, score).
+
+    Raises:
+        HTTPException: 422 when fewer than 2 non-space characters are given;
+            503 when the database is unreachable or the search table has not
+            been created yet.
+    """
     query = q.strip()
     if len(query) < 2:
         raise HTTPException(status_code=422, detail="Wpisz co najmniej 2 znaki.")

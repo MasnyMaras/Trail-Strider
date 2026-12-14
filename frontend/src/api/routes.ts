@@ -11,6 +11,16 @@ import type {
     RouteGeoJson,
 } from "@/types/route"
 
+/**
+ * Runtime type guard for the `POST /api/route` response.
+ *
+ * Checks only the fields the UI relies on (`route`, `elevation_profile`,
+ * distance, duration and `gpx`), so an older backend version is detected
+ * before the map tries to draw it.
+ *
+ * @param value - Parsed JSON body of the response.
+ * @returns `true` when the body has the current {@link RouteResponse} shape.
+ */
 function isRouteResponse(value: unknown): value is RouteResponse {
     if (!value || typeof value !== "object") return false
 
@@ -25,6 +35,19 @@ function isRouteResponse(value: unknown): value is RouteResponse {
     )
 }
 
+/**
+ * Requests a walking route through the given points from the backend.
+ *
+ * @param request - Points as `[lon, lat]`, mode (`"m"` manual order,
+ * `"a"` automatic order optimized by TSP) and optional BRouter profile
+ * (`"n"` trails only, `"w"` with off-trail sections).
+ * @param signal - Optional `AbortSignal` to cancel the request, e.g. when the
+ * points change before the previous route has arrived.
+ * @returns Route geometry with elevation, elevation profile, total distance,
+ * estimated walking time and a GPX string.
+ * @throws Error with the backend `detail` message (or a generic Polish message)
+ * on an HTTP error, or when the response does not match {@link RouteResponse}.
+ */
 export async function calculateRoute(
     request: RouteRequest,
     signal?: AbortSignal,

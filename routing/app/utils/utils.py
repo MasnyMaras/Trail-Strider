@@ -67,7 +67,28 @@ def build_distance_matrix(coordinates: Sequence[Sequence[float]]) -> np.ndarray 
     return 2.0 * earth_radius_m * np.arcsin(np.sqrt(a))
 
 def normalize_route_coordinates(coordinates: Sequence[Sequence[Any]]) -> np.ndarray:
-    """Return finite [lon, lat, elevation] rows, interpolating missing elevations by distance."""
+    """
+    Validates BRouter coordinates and fills in missing elevation values.
+
+    BRouter leaves out elevation for points without DEM coverage (e.g. lakes,
+    the sea, tile edges). Missing values are linearly interpolated along the
+    route's cumulative haversine distance; points before the first or after the
+    last known elevation take the nearest known value.
+
+    Args:
+        coordinates: Sequence of ``[lon, lat]`` or ``[lon, lat, elevation]``
+            items from the BRouter GeoJSON. Elevation may be missing, ``None``
+            or non-numeric.
+
+    Returns:
+        np.ndarray: Array of shape ``(n, 3)`` with finite
+        ``[lon, lat, elevation]`` rows, in the input order.
+
+    Raises:
+        ValueError: The route is empty, a point has fewer than 2 values,
+            longitude/latitude is not a finite number, or fewer than 2 points
+            carry an elevation.
+    """
     if not coordinates:
         raise ValueError("BRouter returned an empty route.")
 

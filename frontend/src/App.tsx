@@ -201,6 +201,17 @@ export function App() {
         { id: "end-initial", value: "" },
     ])
 
+    /**
+     * Adds a point clicked on the map to the route.
+     *
+     * The point gets its coordinates formatted as "lat, lon" as its label.
+     * `"start"` and `"end"` fill the first/last tile when it is still empty,
+     * otherwise they insert a new tile before/after the list. `"middle"`
+     * inserts a stop just before the end point.
+     *
+     * @param coords - Clicked position as `[lon, lat]`.
+     * @param mode - Where to put the point: start, end or a stop in between.
+     */
     const handleAddPoint = (coords: [number, number], mode: "start" | "end" | "middle") => {
         const defaultName = `${coords[1].toFixed(4)}, ${coords[0].toFixed(4)}`
         const newPoint: RoutePoint = {
@@ -235,6 +246,16 @@ export function App() {
             return copy
         })
     }
+    /**
+     * Removes a point from the route while keeping the start/end tiles usable.
+     *
+     * - From two filled points, removing one leaves a single point and stores
+     *   whether it is the start or the end in `singlePointRole`.
+     * - With only two tiles, the tile is cleared instead of being deleted.
+     * - Removing the last point resets the list to an empty start and end.
+     *
+     * @param id - {@link RoutePoint.id} of the point to remove.
+     */
     const handleRemovePoint = (id: string) => {
         setPoints((prev) => {
             const removedIndex = prev.findIndex((point) => point.id === id)
@@ -264,6 +285,16 @@ export function App() {
         })
     }
 
+    /**
+     * Switches the map to another region and resets the whole plan.
+     *
+     * Points, route, statistics, day split, warnings, the selected search
+     * result and the route segment cache are cleared, because a route cannot
+     * cross regions. Does nothing when the region is already active.
+     *
+     * @param nextRegionId - Region selected in the region switcher or implied
+     * by a search result.
+     */
     const handleRegionChange = (nextRegionId: RegionId) => {
         if (nextRegionId === regionId) return
 
@@ -282,11 +313,28 @@ export function App() {
         segmentCacheRef.current.clear()
     }
 
+    /**
+     * Shows a place picked in the search bar on the map.
+     *
+     * When the place lies in another region, the region is switched first
+     * (which resets the current plan). The map then flies to the place.
+     *
+     * @param place - Search result chosen by the user.
+     */
     const handlePlaceSelect = (place: PlaceSearchResult) => {
         if (place.region_id !== regionId) handleRegionChange(place.region_id)
         setSelectedPlace(place)
     }
 
+    /**
+     * Updates the text typed into a sidebar tile.
+     *
+     * Editing the text detaches the point from its old position, so its
+     * coordinates are cleared until a place is chosen again (Enter).
+     *
+     * @param id - {@link RoutePoint.id} of the edited tile.
+     * @param newValue - New text of the input.
+     */
     const handleUpdatePointValue = (id: string, newValue: string) => {
         setPoints((prev) =>
             prev.map((p) =>
@@ -300,7 +348,16 @@ export function App() {
             )
         )
     }
-    // Enter w kafelku sidebara: szukamy wpisanej nazwy i ustawiamy punkt na pierwszym wyniku z bieżącego regionu
+    /**
+     * Resolves a name typed into a sidebar tile (Enter) to a map position.
+     *
+     * Calls the place search and takes the first result from the current
+     * region. Shows an error message in the sidebar when nothing is found or
+     * the request fails. Queries shorter than 2 characters are ignored.
+     *
+     * @param id - {@link RoutePoint.id} of the tile.
+     * @param value - Text typed by the user.
+     */
     const handleSubmitPointValue = async (id: string, value: string) => {
         const query = value.trim()
         if (query.length < 2) return
@@ -326,6 +383,11 @@ export function App() {
         }
     }
 
+    /**
+     * Inserts an empty stop tile into the point list.
+     *
+     * @param insertIndex - Position in the list where the new tile goes.
+     */
     const handleAddStop = (insertIndex: number) => {
         const newPoint: RoutePoint = {
             id: `point-${Date.now()}`,

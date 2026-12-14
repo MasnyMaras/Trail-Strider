@@ -18,6 +18,7 @@ const REGION_SOURCE_NAMES: Record<RegionId, string> = {
 }
 
 setWorkerUrl(maplibreWorkerUrl)
+/** Props of {@link MapView}. */
 interface MapViewProps {
     isSidebarOpen: boolean
     regionId: RegionId // SEBKUC [mapa-regiony]
@@ -47,6 +48,22 @@ interface MapViewProps {
 //     }, [points])
 
 // SEBKUC
+/**
+ * Interactive MapLibre map with the route, its points and the region switcher.
+ *
+ * Responsibilities:
+ * - loads the Martin style and tiles of the selected region and keeps the view
+ *   inside that region,
+ * - lets the user click the map (inside the active region) to set the start,
+ *   end or a stop through a popup,
+ * - draws numbered markers for route points (A = start, B = end; in automatic
+ *   mode stops are numbered in the optimized order),
+ * - shows the place selected in the search bar, the route (per-day colors
+ *   after the day split), lodgings and national parks on the route.
+ *
+ * The map instance is created once; props that event handlers need are mirrored
+ * in refs so the handlers always see current values.
+ */
 export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoading, singlePointRole, isAutoMode, automaticWaypoints, points, selectedPlace, onAddPoint, onRemovePoint, routeGeoJson, splitDays, parkIds }: MapViewProps) { // [mapa-regiony]
     const mapContainerRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<Map | null>(null)
@@ -71,6 +88,11 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
         singlePointRoleRef.current = singlePointRole
     }, [singlePointRole])
 
+    /**
+     * Puts a green marker with a popup on a search result and flies to it.
+     * Ignored until the active region has finished loading, and for places from
+     * another region (they are shown after the region switch completes).
+     */
     const focusSearchPlace = useCallback((place: PlaceSearchResult) => {
         const map = mapRef.current
         if (!map || !regionReadyRef.current || place.region_id !== regionIdRef.current) return
@@ -111,6 +133,8 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
     }, [selectedPlace, focusSearchPlace])
 // END SEBKUC
 
+    // Creates the map once: controls, invisible region layer used for hit
+    // testing, and the click handler that opens the "set as start/end/stop" popup.
     useEffect(() => {
         if (!mapContainerRef.current) return
         if (mapRef.current) return
@@ -284,6 +308,7 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
             })
             .then(({ bounds }) => {
                 if (!active || requestId !== regionRequestRef.current) return
+                // Swaps the vector tile source to the selected region's tiles.
                 const showRegion = () => {
                     if (!active || requestId !== regionRequestRef.current) return
                     const currentStyle = map.getStyle()
@@ -305,6 +330,8 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
                     }, { diff: false })
                 }
                 const padding = { top: 140, bottom: 40, left: 20, right: 20 }
+                // After the new style is loaded: re-adds the region hit-test layer
+                // and animates the view to the region bounds.
                 const moveToRegion = () => {
                     if (!active || requestId !== regionRequestRef.current) return
                     if (!map.getLayer("region-click-area")) {
@@ -320,6 +347,8 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
                     }
                     map.stop()
                     map.fitBounds(bounds, { animate: true, duration: 1100, padding })
+                    // Locks panning to the region, marks it ready and shows a pending
+                    // search result. Stale requests (user switched again) are ignored.
                     const handleMoveEnd = () => {
                         if (requestId === regionRequestRef.current) {
                             map.setMaxBounds(map.getBounds())
@@ -355,6 +384,7 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
     }, [regionId, focusSearchPlace])
     // END SEBKUC
 
+    // Redraws route point markers whenever points or the automatic order change.
     useEffect(() => {
         const map = mapRef.current
         if (!map) return

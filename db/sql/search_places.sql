@@ -1,3 +1,14 @@
+-- search_places.sql
+-- Builds app.search_places: one compact table of named objects used by the
+-- place-search bar (GET /api/places/search, backend/app/places.py).
+--
+-- Sources: OSM points/lines/polygons/routes (osm2pgsql), app.miejsca,
+-- app.noclegi and app.trails, clipped to app.map_regions.
+-- Re-run after every data import; the script drops and rebuilds the table.
+--
+-- Usage: psql -d <db> -f db/sql/search_places.sql
+-- Requires: pg_trgm (created below), app.map_regions and the tables above.
+
 \timing on
 BEGIN;
 
@@ -13,6 +24,13 @@ DROP INDEX IF EXISTS app.miejsca_name_search_trgm_idx;
 DROP INDEX IF EXISTS app.noclegi_name_search_trgm_idx;
 DROP INDEX IF EXISTS app.trails_name_search_trgm_idx;
 
+-- One row per searchable name.
+--   name         display name (OSM name, falling back to name:pl, name:en)
+--   search_name  lower-case name without diacritics; the column that is matched
+--   category     Polish label shown in the search results
+--   region_id    malopolskie | pomorskie | maramures (used to switch the map)
+--   priority     lower = shown first (city 0 ... borough 9, other place 10,
+--                app objects 11, other OSM objects 20)
 DROP TABLE IF EXISTS app.search_places;
 CREATE TABLE app.search_places (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -26,6 +44,12 @@ CREATE TABLE app.search_places (
     priority smallint NOT NULL
 );
 
+-- tagged_features: all osm2pgsql geometries with their tags
+-- source_records:  named OSM objects + app objects, each with category,
+--                  region and priority
+-- located:         one representative point per object + normalized name
+-- deduplicated:    the same name in the same region within ~100 m (EPSG:3857
+--                  grid) is kept once, with the best priority
 WITH tagged_features AS (
     SELECT tags, geom::geometry AS geom FROM points
     UNION ALL
@@ -155,8 +179,12 @@ SELECT
 FROM deduplicated
 WHERE duplicate_rank = 1;
 
+-- Trigram index: typo-tolerant search (% operator, similarity()) and
+-- LIKE '%text%' for queries of 3+ characters.
 CREATE INDEX search_places_name_trgm_idx
     ON app.search_places USING gin (search_name gin_trgm_ops);
+-- B-tree with text_pattern_ops: fast LIKE 'text%' prefix search, used for
+-- short (2-character) queries.
 CREATE INDEX search_places_name_prefix_idx
     ON app.search_places (search_name text_pattern_ops);
 

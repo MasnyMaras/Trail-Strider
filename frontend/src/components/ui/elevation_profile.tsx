@@ -9,7 +9,9 @@ import {
 } from "recharts"
 import type { ElevationPoint } from "@/types/route"
 
+/** Props of {@link ElevationProfile}. */
 interface ElevationProfileProps {
+    /** Elevation samples from `RouteResponse.elevation_profile`; empty = no route. */
     data?: ElevationPoint[]
 }
 
@@ -27,12 +29,26 @@ interface ElevationProfileProps {
 //     { distance_meters: 4000, elevation_meters: 421 },
 // ]
 
+/**
+ * Formats a distance for the chart tooltip.
+ *
+ * @param value - Distance in meters.
+ * @param useKilometers - `true` gives "12.3 km", `false` gives "850 m".
+ * @returns Distance with its unit.
+ */
 function formatDistance(value: number, useKilometers: boolean) {
     return useKilometers
         ? `${(value / 1000).toFixed(1)} km`
         : `${Math.round(value)} m`
 }
 
+/**
+ * Elevation profile chart of the current route (Recharts area chart).
+ *
+ * Shows a placeholder when there is no data. Long routes are thinned to about
+ * 100 evenly spaced samples (the last one is always kept) so the chart stays
+ * fast. The distance axis switches to kilometers for routes of 1 km or more.
+ */
 export default function ElevationProfile({
     data = [],
 }: ElevationProfileProps) {

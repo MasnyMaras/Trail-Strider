@@ -3,11 +3,22 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { searchPlaces, type PlaceSearchResult } from "@/api/places";
 
+/** Props of {@link SearchBar}. */
 interface SearchBarProps {
+    /** Shifts the bar next to the sidebar on desktop and hides it on phones. */
     isSidebarOpen: boolean;
+    /** Called with the place the user picked from the results. */
     onSelectPlace: (place: PlaceSearchResult) => void;
 }
 
+/**
+ * Place search with autocomplete, shown over the map.
+ *
+ * Requests are sent 250 ms after the user stops typing (min. 2 characters),
+ * and an outdated request is aborted. Enter picks the first result, Escape or
+ * a click outside closes the list. On phones (< md) the bar is collapsed to a
+ * search icon and expands on tap.
+ */
 export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarProps) {
     const [searchValue, setSearchValue] = useState("");
     const [results, setResults] = useState<PlaceSearchResult[]>([]);
@@ -20,6 +31,7 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
+        // Closes the results and the mobile bar on any click outside the component.
         const handlePointerDown = (event: PointerEvent) => {
             if (containerRef.current?.contains(event.target as Node)) return;
             setIsDropdownOpen(false);
@@ -29,6 +41,7 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
         return () => document.removeEventListener("pointerdown", handlePointerDown);
     }, []);
 
+    /** Expands the collapsed mobile bar, focuses the input and opens the results. */
     const expandOnMobile = () => {
         // flushSync, żeby focus był w tym samym kliknięciu (iOS inaczej nie pokaże klawiatury)
         flushSync(() => setIsMobileExpanded(true));
@@ -36,12 +49,14 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
         setIsDropdownOpen(true);
     };
 
+    /** Closes the results, collapses the mobile bar and hides the keyboard. */
     const collapse = () => {
         setIsDropdownOpen(false);
         setIsMobileExpanded(false);
         inputRef.current?.blur();
     };
 
+    // Debounced search (250 ms); the cleanup cancels the timer and the request.
     useEffect(() => {
         const query = searchValue.trim();
         if (query.length < 2) {
@@ -80,6 +95,11 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
         };
     }, [searchValue]);
 
+    /**
+     * Puts the chosen name into the input, closes the list and reports the place.
+     *
+     * @param place - Result clicked or picked with Enter.
+     */
     const selectPlace = (place: PlaceSearchResult) => {
         setSearchValue(place.name);
         setResults([]);

@@ -60,6 +60,7 @@ export default function Sidebar({
 
 
     const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+    // Local preview of the point order while dragging; sent to the parent only on drop.
     const [draggedPoints, setDraggedPoints] = useState<RoutePoint[] | null>(null);
 
     useEffect(() => {
@@ -80,6 +81,12 @@ export default function Sidebar({
         onUpdatePointValue(id, newValue);
     }
 
+    /**
+     * Starts dragging a tile by its handle; the whole tile is used as the drag image.
+     *
+     * @param e - Drag event from the handle.
+     * @param index - Index of the dragged tile.
+     */
     const handleDragStart = (e: React.DragEvent, index: number) => {
         // Przeciągamy za uchwyt, ale jako podgląd pokazujemy cały kafelek
         const tile = (e.currentTarget as HTMLElement).closest("[data-point-tile]");
@@ -92,6 +99,12 @@ export default function Sidebar({
         e.dataTransfer.effectAllowed = "move";
     };
 
+    /**
+     * Moves the dragged tile to the hovered position in the local preview.
+     *
+     * @param _e - Drag event (unused).
+     * @param targetIndex - Index of the tile under the cursor.
+     */
     const handleDragEnter = (_e: React.DragEvent, targetIndex: number) => {
         if (draggedIndex === null || draggedIndex === targetIndex) return;
 
@@ -103,6 +116,7 @@ export default function Sidebar({
         setDraggedIndex(targetIndex);
     };
 
+    /** Commits the previewed order to the parent (`onReorderPoints`) and clears the drag state. */
     const handleDragEnd = () => {
         if (draggedPoints) {
             onReorderPoints(draggedPoints)

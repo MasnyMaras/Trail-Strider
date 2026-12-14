@@ -69,3 +69,6 @@ pnpm-debug.log*
 
 # skrypty SQL projektu (wyjatek od *.sql)
 !/db/sql/*.sql
+
+
+segments4/
