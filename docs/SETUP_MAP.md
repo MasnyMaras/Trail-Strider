@@ -1749,6 +1749,69 @@ Ostatnia komenda wyznacza trasę Palenica Białczańska → Morskie Oko i wysył
 
 ---
 
+# CZĘŚĆ 9. Ścieżki na dziko (krok 38)
+
+Dodane 14.12.2026. Tabela `app.wild_paths` – ścieżki „na dziko” (off-trail) z pipeline'u w `utils/`, tego samego,
+z którego powstają pliki `.rd5` BRoutera (`docs/PROFILES.md`): linie energetyczne, przecinki leśne, łąki, miedze,
+brzegi cieków, nieczynne tory itp. (ok. 145 tys. odcinków, ok. 43 tys. km). Mapa pokazuje je jako zielone kropki
+od zoomu 14. W prawym górnym rogu mapy, pod przyciskami zoomu, są przełączniki „pokaż/ukryj szlaki” i
+„pokaż/ukryj ścieżki na dziko”.
+
+ℹ️ Dopóki krok 38 nie jest wykonany, Martin przy starcie wypisuje ostrzeżenie o braku `app.wild_paths`, a konsola
+przeglądarki – błąd 404 dla `wild_paths`. Reszta mapy działa normalnie.
+
+**Co musi być spełnione:** działa baza i Martin; środowisko Python `db/.venv` (krok 33b); plik
+`wild_paths.geojson` (ok. 71 MB) NA DYSKU!:
+zapisany jako `data/wild_paths.geojson`.
+
+| element | gdzie |
+|---|---|
+| tabela `app.wild_paths` | `db/scripts/wild_paths_load.py` (z `data/wild_paths.geojson`) |
+| źródło Martina `wild_paths` | `map/martin.yaml` |
+| warstwa `wild_paths` (od zoomu 14) | `map/styles/liberty.json` |
+| przełączniki warstw | `frontend/src/components/map/LayerToggle.ts`, `MapView.tsx` |
+
+
+---
+
+## Krok 38. Ścieżki na dziko
+
+**Sprawdź przed** (z głównego folderu repozytorium):
+```bash
+ls -lh data/wild_paths.geojson
+```
+**Wymagane:** plik istnieje, rozmiar ok. `71M`.
+
+**Wykonaj:**
+```bash
+source db/.venv/bin/activate
+python db/scripts/wild_paths_load.py
+docker compose restart martin
+```
+Skrypt wczytuje plik i zapisuje tabelę od nowa (można go uruchamiać wielokrotnie). Trwa kilkanaście sekund.
+
+**Wymagane (wynik skryptu):** `w pliku: 144596`, `w bazie: 144596`, potem zestawienie wg `tier` i typu (12 wierszy).
+
+**Sprawdź po** (po ok. 30 s od restartu Martina):
+```bash
+docker compose logs martin --tail 25 | grep -E "WARN|ERROR"
+curl -s localhost:3000/wild_paths | grep -o '"fields":{[^}]*}'
+```
+
+**Wymagane:**
+| co | musi pokazać |
+|---|---|
+| logi Martina | nic |
+| pola | `"fields":{"tier":"int2","type":"text"}` |
+| przeglądarka `localhost:5173` (`Ctrl+Shift+R`), pomorskie, zoom 14+ | zielone kropkowane linie (wzdłuż linii energetycznych, brzegów pól, cieków) |
+| prawy górny róg pod kompasem | dwa przyciski: drogowskaz (szlaki) i stopy (ścieżki na dziko); po najechaniu podpis „Ukryj …”, kliknięcie chowa warstwę, ikona robi się szara |
+| zmiana regionu przy ukrytej warstwie | warstwa dalej ukryta |
+
+✅ **Gotowe.**
+
+
+---
+
 ## Codzienna praca
 
 ```bash

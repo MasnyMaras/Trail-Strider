@@ -28,6 +28,10 @@
     "parki": {
       "type": "vector",
       "url": "http://localhost:3000/parki"
+    },
+    "wild_paths": {
+      "type": "vector",
+      "url": "http://localhost:3000/wild_paths"
     }
   },
   "sprite": [
@@ -4172,6 +4176,20 @@
           12,
           3
         ]
+      }
+    },
+    {
+      "id": "wild_paths",
+      "type": "line",
+      "source": "wild_paths",
+      "source-layer": "wild_paths",
+      "minzoom": 14,
+      "layout": {"line-cap": "round", "line-join": "round"},
+      "paint": {
+        "line-color": "#0c9c0f",
+        "line-opacity": 0.8,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 14, 1.2, 18, 2.5],
+        "line-dasharray": [0.5, 4]
       }
     },
     {

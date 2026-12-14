@@ -74,6 +74,14 @@ postgres:
       properties:
         nazwa: text
         www: text
+    wild_paths:                # ścieżki na dziko (db/scripts/wild_paths_load.py)
+      schema: app
+      table: wild_paths
+      srid: 3857
+      geometry_column: geom
+      properties:
+        type: text
+        tier: int2
 
 # podkład: każdy plik *.mbtiles z folderu to osobne źródło (nazwa = nazwa pliku)
 mbtiles:
