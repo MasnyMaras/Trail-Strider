@@ -4,6 +4,7 @@ import { Map, NavigationControl, setWorkerUrl, Popup, Marker, type GeoJSONSource
 import "maplibre-gl/dist/maplibre-gl.css"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { ScaleControl } from "./Scale"
+import { LayerToggleControl, ICONS } from "./LayerToggle"
 import { MARTIN_URL, REGIONS, type RegionId } from "./Regions" // SEBKUC [mapa-regiony]
 import { DAY_COLORS, type Coordinates, type RoutePoint, type RouteGeoJson, type SinglePointRole, type ParsedDaySegment } from "@/types/route"
 import type { PlaceSearchResult } from "@/api/places"
@@ -153,6 +154,8 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
         })
 
         map.addControl(new NavigationControl({ visualizePitch: true }), "top-right")
+        map.addControl(new LayerToggleControl({ layerId: "trails", label: "szlaki", icon: ICONS.signpost }), "top-right")
+        map.addControl(new LayerToggleControl({ layerId: "wild_paths", label: "ścieżki na dziko", icon: ICONS.footprints }), "top-right")
         map.addControl(new ScaleControl(), "bottom-left")
 
         // zmiana kursora przy klikaniu na obiekt
