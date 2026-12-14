@@ -554,7 +554,8 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
                     } else if (window.innerWidth >= 768) {
                         element.style.transform = 'translateX(-340px)';
                     } else {
-                        element.style.transform = 'translateX(-260px)';
+                        // Na telefonie sidebar zajmuje prawie cały ekran, więc kontrolki zostają pod nim
+                        element.style.transform = 'translateX(0)';
                     }
                 } else {
                     element.style.transform = 'translateX(0)';

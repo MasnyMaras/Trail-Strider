@@ -11,6 +11,7 @@ interface SidebarProps {
     onAddStop: (insertIndex: number) => void;
     onRemoveStop: (id: string) => void;
     onUpdatePointValue: (id: string, newValue: string) => void;
+    onSubmitPointValue: (id: string, value: string) => void;
     onReorderPoints: (newPoints: RoutePoint[]) => void;
     singlePointRole: SinglePointRole;
     isAutoMode: boolean;
@@ -37,6 +38,7 @@ export default function Sidebar({
                                     onAddStop,
                                     onRemoveStop,
                                     onUpdatePointValue,
+                                    onSubmitPointValue,
                                     onReorderPoints,
                                     singlePointRole,
                                     isAutoMode,
@@ -79,6 +81,12 @@ export default function Sidebar({
     }
 
     const handleDragStart = (e: React.DragEvent, index: number) => {
+        // Przeciągamy za uchwyt, ale jako podgląd pokazujemy cały kafelek
+        const tile = (e.currentTarget as HTMLElement).closest("[data-point-tile]");
+        if (tile instanceof HTMLElement) {
+            const rect = tile.getBoundingClientRect();
+            e.dataTransfer.setDragImage(tile, e.clientX - rect.left, e.clientY - rect.top);
+        }
         setDraggedIndex(index);
         setDraggedPoints(points)
         e.dataTransfer.effectAllowed = "move";
@@ -122,7 +130,7 @@ export default function Sidebar({
     }
     return (
         <aside
-            className={`absolute right-0 top-20 bottom-20 z-20 flex w-64 flex-col rounded-l-2xl border border-white/50 bg-white/30 shadow-lg backdrop-blur-md transition-transform duration-300 ease-in-out md:right-4 md:top-20 md:bottom-15 md:w-80 md:rounded-2xl lg:w-120 ${
+            className={`absolute right-0 top-20 bottom-10 z-20 flex w-[calc(100%-3rem)] flex-col rounded-l-2xl border border-white/50 bg-white/80 shadow-lg backdrop-blur-md md:bg-white/30 transition-transform duration-300 ease-in-out md:right-4 md:top-20 md:bottom-15 md:w-80 md:rounded-2xl lg:w-120 ${
                 isOpen ? "translate-x-0" : "translate-x-full md:translate-x-[calc(100%+1rem)]"
             }`}
         >
@@ -174,7 +182,9 @@ export default function Sidebar({
                     {(draggedPoints ?? points).map((point, index) => {
                         const isFirst = index === 0;
                         const isLast = index === points.length - 1;
-                        const canDelete = Boolean(point.coordinates) && points.length > 1;
+                        // X jest przy każdym punkcie, który coś zawiera, i przy każdym, gdy punktów jest więcej niż 2.
+                        // Ostatni punkt też da się usunąć (App wtedy czyści trasę do pustego startu i końca).
+                        const canDelete = points.length > 2 || Boolean(point.coordinates) || point.value.trim() !== "";
                         const labelText = points.length === 1 && singlePointRole === "end"
                             ? "Koniec trasy"
                             : isFirst ? "Początek trasy" : isLast ? "Koniec trasy" : `Przystanek ${index}`;
@@ -190,9 +200,7 @@ export default function Sidebar({
                                 >
 
                                     <div
-                                        draggable={!isRouteLoading}
-                                        onDragStart={(e) => !isRouteLoading && handleDragStart(e, index)}
-                                        onDragEnd={handleDragEnd}
+                                        data-point-tile
                                         className={`group flex flex-1 items-center rounded-xl bg-white px-3 py-1 shadow-sm border transition-all duration-300 focus-within:shadow-md focus-within:border-green-700 focus-within:hover:border-green-700 ${
                                             isDragged
                                                 ? 'opacity-30 scale-95 border-dashed border-green-700 shadow-none'
@@ -207,21 +215,25 @@ export default function Sidebar({
                                                 type="text"
                                                 value={point.value}
                                                 onChange={(e) => updatePointValue(point.id, e.target.value)}
-                                                disabled={isRouteLoading}
                                                 placeholder={`Wpisz ${labelText.toLowerCase()}...`}
-                                                className="w-full bg-transparent text-sm font-medium text-slate-800 placeholder:text-slate-300 focus:outline-none"
-                                                draggable={!isRouteLoading}
-                                                onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                                                className="w-full cursor-text bg-transparent text-sm font-medium text-slate-800 placeholder:text-slate-300 focus:outline-none"
                                                 onKeyDown={(e) => {
                                                     if (e.key === "Enter") {
-                                                        alert(`Wpisano ${labelText}: ${e.currentTarget.value}`);
+                                                        e.preventDefault();
+                                                        onSubmitPointValue(point.id, e.currentTarget.value);
                                                     }
                                                 }}
                                             />
                                         </div>
 
                                         <div className="ml-2 flex items-center text-slate-300">
-                                            <div title="Chwyć i przenieś" className="hover:text-slate-500 transition-colors p-1 cursor-grab active:cursor-grabbing">
+                                            <div
+                                                title="Chwyć i przenieś"
+                                                draggable={!isRouteLoading}
+                                                onDragStart={(e) => !isRouteLoading && handleDragStart(e, index)}
+                                                onDragEnd={handleDragEnd}
+                                                className="hover:text-slate-500 transition-colors p-1 cursor-grab active:cursor-grabbing"
+                                            >
                                                 <Menu size={16} />
                                             </div>
                                         </div>
@@ -232,7 +244,7 @@ export default function Sidebar({
                                             onClick={() => removeStop(point.id)}
                                             disabled={isRouteLoading}
                                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/50 text-slate-500 shadow-sm transition-colors hover:bg-white hover:text-red-500"
-                                            title="Usuń przystanek"
+                                            title="Usuń punkt"
                                         >
                                             <X size={16} />
                                         </button>

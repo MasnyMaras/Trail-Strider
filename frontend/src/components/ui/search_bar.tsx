@@ -1,5 +1,6 @@
-import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { searchPlaces, type PlaceSearchResult } from "@/api/places";
 
 interface SearchBarProps {
@@ -13,6 +14,33 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+    // Na telefonie (< md) pasek jest zwinięty do ikony pod wyborem regionu i rozwija się po kliknięciu.
+    const [isMobileExpanded, setIsMobileExpanded] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        const handlePointerDown = (event: PointerEvent) => {
+            if (containerRef.current?.contains(event.target as Node)) return;
+            setIsDropdownOpen(false);
+            setIsMobileExpanded(false);
+        };
+        document.addEventListener("pointerdown", handlePointerDown);
+        return () => document.removeEventListener("pointerdown", handlePointerDown);
+    }, []);
+
+    const expandOnMobile = () => {
+        // flushSync, żeby focus był w tym samym kliknięciu (iOS inaczej nie pokaże klawiatury)
+        flushSync(() => setIsMobileExpanded(true));
+        inputRef.current?.focus();
+        setIsDropdownOpen(true);
+    };
+
+    const collapse = () => {
+        setIsDropdownOpen(false);
+        setIsMobileExpanded(false);
+        inputRef.current?.blur();
+    };
 
     useEffect(() => {
         const query = searchValue.trim();
@@ -54,23 +82,42 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
 
     const selectPlace = (place: PlaceSearchResult) => {
         setSearchValue(place.name);
-        setIsDropdownOpen(false);
         setResults([]);
+        collapse();
         onSelectPlace(place);
     };
 
+    const mobileClasses = isSidebarOpen
+        ? "hidden"
+        : isMobileExpanded
+            ? "left-3 right-14"
+            : "left-3";
+    const desktopClasses = isSidebarOpen
+        ? "md:block md:left-4 md:right-[400px] lg:right-[570px]"
+        : "md:left-[22rem] md:right-20";
+
     return (
         <div
-            className={`absolute top-20 z-30 transition-all duration-300 ease-in-out px-4 md:px-0 ${
-                isSidebarOpen
-                    ? "left-4 right-[300px] md:right-[400px] lg:right-[570px]" 
-                    : "left-4 right-16 md:left-24 md:right-20 max-w-xl mx-auto" 
-            }`}
+            ref={containerRef}
+            className={`absolute top-32 z-30 md:top-20 md:mx-auto md:max-w-xl ${mobileClasses} ${desktopClasses}`}
         >
             <div className="relative">
-                <div className="flex h-12 w-full min-w-0 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 shadow-lg backdrop-blur-md transition-shadow focus-within:shadow-xl">
+                {!isMobileExpanded && (
+                    <button
+                        type="button"
+                        onClick={expandOnMobile}
+                        className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200/80 bg-white/95 text-green-700 shadow-lg backdrop-blur-md md:hidden"
+                        aria-label="Szukaj miejsca"
+                    >
+                        <Search size={20} />
+                    </button>
+                )}
+                <div
+                    className={`${isMobileExpanded ? "flex" : "hidden md:flex"} h-12 w-full min-w-0 items-center gap-3 rounded-2xl border border-slate-200/80 bg-white/95 px-4 shadow-lg backdrop-blur-md transition-shadow focus-within:shadow-xl`}
+                >
                     <Search size={20} className="shrink-0 text-green-700" />
                     <input
+                        ref={inputRef}
                         type="search"
                         value={searchValue}
                         onChange={(event) => {
@@ -79,7 +126,7 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
                         }}
                         onFocus={() => setIsDropdownOpen(true)}
                         onKeyDown={(event) => {
-                            if (event.key === "Escape") setIsDropdownOpen(false);
+                            if (event.key === "Escape") collapse();
                             if (event.key === "Enter" && results[0]) {
                                 event.preventDefault();
                                 selectPlace(results[0]);
@@ -90,13 +137,23 @@ export default function SearchBar({ isSidebarOpen, onSelectPlace }: SearchBarPro
                         aria-expanded={isDropdownOpen && searchValue.trim().length >= 2}
                         aria-controls="place-search-results"
                         placeholder="Szukaj miejscowości, szlaku lub miejsca..."
-                        className="h-full min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
+                        className="h-full min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 max-md:[&::-webkit-search-cancel-button]:appearance-none"
                     />
                     {isLoading && (
                         <span
                             className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-green-700 border-t-transparent"
                             aria-label="Wyszukiwanie"
                         />
+                    )}
+                    {isMobileExpanded && (
+                        <button
+                            type="button"
+                            onClick={collapse}
+                            className="shrink-0 rounded-full p-1 text-slate-400 hover:text-slate-700 md:hidden"
+                            aria-label="Zamknij wyszukiwanie"
+                        >
+                            <X size={18} />
+                        </button>
                     )}
                 </div>
                 {isDropdownOpen && searchValue.trim().length >= 2 && (

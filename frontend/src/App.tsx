@@ -9,7 +9,7 @@ import NotFound from "@/components/ui/not_found"
 import SearchBar from "@/components/ui/search_bar"
 import ElevationProfile from "@/components/ui/elevation_profile.tsx";
 import type { RegionId } from "@/components/map/Regions"
-import type { PlaceSearchResult } from "@/api/places"
+import { searchPlaces, type PlaceSearchResult } from "@/api/places"
 import { calculateRoute, splitRouteByDays, getParksOnRoute } from "@/api/routes"
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute, RouteGeoJson, SplitSummary } from "@/types/route"
@@ -243,8 +243,21 @@ export function App() {
 
             if (hadTwoCoordinates && nextPoints.length === 1) {
                 setSinglePointRole(removedIndex === 0 ? "end" : "start")
-            } else {
-                setSinglePointRole(null)
+                return nextPoints
+            }
+
+            setSinglePointRole(null)
+
+            // Usunięto ostatni punkt: wracamy do pustego startu i końca
+            if (nextPoints.length === 0) {
+                return [
+                    { id: "start-initial", value: "" },
+                    { id: "end-initial", value: "" },
+                ]
+            }
+            // Przy dwóch polach nie usuwamy kafelka, tylko go czyścimy, żeby zostały pola start i koniec
+            if (prev.length === 2) {
+                return prev.map((point) => (point.id === id ? { id: point.id, value: "" } : point))
             }
 
             return nextPoints
@@ -287,6 +300,32 @@ export function App() {
             )
         )
     }
+    // Enter w kafelku sidebara: szukamy wpisanej nazwy i ustawiamy punkt na pierwszym wyniku z bieżącego regionu
+    const handleSubmitPointValue = async (id: string, value: string) => {
+        const query = value.trim()
+        if (query.length < 2) return
+
+        try {
+            const places = await searchPlaces(query)
+            const place = places.find((candidate) => candidate.region_id === regionId)
+            if (!place) {
+                setRouteError(`Nie znaleziono miejsca „${query}” w wybranym regionie.`)
+                return
+            }
+            setRouteError(null)
+            setSinglePointRole(null)
+            setPoints((prev) =>
+                prev.map((point) =>
+                    point.id === id
+                        ? { ...point, value: place.name, coordinates: [place.longitude, place.latitude] }
+                        : point
+                )
+            )
+        } catch (error) {
+            setRouteError(error instanceof Error ? error.message : "Nie udało się wyszukać miejsca.")
+        }
+    }
+
     const handleAddStop = (insertIndex: number) => {
         const newPoint: RoutePoint = {
             id: `point-${Date.now()}`,
@@ -670,6 +709,7 @@ export function App() {
                             onAddStop={handleAddStop}
                             onRemoveStop={handleRemovePoint}
                             onUpdatePointValue={handleUpdatePointValue}
+                            onSubmitPointValue={handleSubmitPointValue}
                             onReorderPoints={setPoints}
                             singlePointRole={singlePointRole}
                             isAutoMode={isAutoMode}
