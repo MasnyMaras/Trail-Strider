@@ -12,13 +12,16 @@ import type { RegionId } from "@/components/map/Regions"
 import { searchPlaces, type PlaceSearchResult } from "@/api/places"
 import { calculateRoute, splitRouteByDays, getParksOnRoute } from "@/api/routes"
 import { useEffect, useState, useCallback, useRef } from "react";
-import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute, RouteGeoJson, SplitSummary } from "@/types/route"
+import type { RoutePoint, RouteResponse, SinglePointRole, ParsedDaySegment, ParkOnRoute, RouteGeoJson, SplitSummary, ProfileFlag } from "@/types/route"
 
+/** Day-split preferences chosen in the preferences dialog: level, number of days, lodging types. */
 export type RoutePreferences = TrailPreferencesValue;
+/** Legacy per-day statistics distance and formatted time. */
 export interface DayStat {
     distance?: number;
     time?: string;
 }
+/** Route piece between two consecutive points, cached so a new stop does not recompute the whole route. */
 interface CachedSegment {
     coords: [number, number, number][];
     elevation: { distance_meters: number; elevation_meters: number }[];
@@ -26,9 +29,33 @@ interface CachedSegment {
     duration: number;
 }
 
-const getSegmentKey = (p1: [number, number], p2: [number, number]) =>
-    `${p1[0]},${p1[1]}->${p2[0]},${p2[1]}`;
+/**
+ * Builds the cache key of a route piece between two points.
+ *
+ * The BRouter profile is part of the key, so switching wild routes on or off
+ * never reuses pieces computed with the other profile.
+ *
+ * @param p1 - Start of the piece as `[lon, lat]`.
+ * @param p2 - End of the piece as `[lon, lat]`.
+ * @param profileFlag - `"n"` trails and roads, `"w"` with off-trail sections.
+ * @returns Key used in the segment cache.
+ */
+const getSegmentKey = (p1: [number, number], p2: [number, number], profileFlag: ProfileFlag) =>
+    `${profileFlag}:${p1[0]},${p1[1]}->${p2[0]},${p2[1]}`;
 
+/**
+ * Cuts a route computed for a chain of points into one piece per pair of
+ * consecutive points, so each piece can be cached separately.
+ *
+ * Each intermediate point is matched to the nearest route vertex, searching
+ * forward from the previous cut. Distance comes from the elevation profile
+ * and time is split in proportion to distance.
+ *
+ * @param subPoints - Points of the chain as `[lon, lat]`, in route order.
+ * @param response - Backend response for exactly these points.
+ * @returns `subPoints.length - 1` segments with coordinates, elevation
+ * profile (distance restarting at 0), distance and duration.
+ */
 function splitResponseIntoSegments(
     subPoints: [number, number][],
     response: RouteResponse
@@ -94,24 +121,34 @@ function splitResponseIntoSegments(
 
     return segments;
 }
+/** Maps the level picked in the preferences (1-3) to the routing level code. */
 const DIFFICULTY_TO_LEVEL: Record<number, "b" | "i" | "a"> = {
     1: "b",
     2: "i",
     3: "a",
 };
+/** Recommended walking time per day [h] for each level; outside this range only a warning is shown. */
 const LEVEL_TIME_LIMITS: Record<"b" | "i" | "a", { label: string; tmin: number; tmax: number }> = {
     b: { label: "początkujący", tmin: 4, tmax: 6 },
     i: { label: "średni", tmin: 5, tmax: 8 },
     a: { label: "zaawansowany", tmin: 7, tmax: 15 },
 };
 
+/** Upper limit of `tmax` accepted by the routing planner, one day cannot exceed 24 h. */
 const BACKEND_MAX_TMAX = 24;
+/** Maps lodging options from the preferences to `app.noclegi.rodzaj` values sent as `types`. */
 const ACCOMMODATION_ID_TO_TYPES: Record<number, string[]> = {
     1: ["hotel", "kwatera", "hostel"],
     2: ["schronisko", "chatka"],
     3: ["pole_namiotowe", "miejsce_biwakowe"],
     4: ["zanocuj_w_lesie", "dziko"],
 };
+/**
+ * Escapes text so it can be placed inside XML (GPX) elements.
+ *
+ * @param value - Raw text, e.g. a lodging name.
+ * @returns Text with `& < > " '` replaced by XML entities.
+ */
 function escapeXml(value: string): string {
     return value
         .replaceAll("&", "&amp;")
@@ -120,6 +157,14 @@ function escapeXml(value: string): string {
         .replaceAll('"', "&quot;")
         .replaceAll("'", "&apos;");
 }
+/**
+ * Builds one GPX `<trk>` element.
+ *
+ * @param name - Track name.
+ * @param coords - Track points as `[lon, lat, elevation]`; a non-finite
+ * elevation is left out.
+ * @returns XML of the track with a single segment.
+ */
 function buildTrackXml(name: string, coords: [number, number, number][]): string {
     const trkpts = coords
         .map(
@@ -132,6 +177,14 @@ function buildTrackXml(name: string, coords: [number, number, number][]): string
 
     return `  <trk>\n    <name>${escapeXml(name)}</name>\n    <trkseg>\n${trkpts}\n    </trkseg>\n  </trk>`;
 }
+/**
+ * Creates a GPX document from the selected days of a split route.
+ *
+ * Every day becomes a separate track and every chosen lodging a waypoint.
+ *
+ * @param days - Selected day segments, in day order.
+ * @returns Complete GPX 1.1 document.
+ */
 function createGpxFromDays(days: ParsedDaySegment[]): string {
     const tracks = days
         .map((dayData) => {
@@ -151,14 +204,30 @@ function createGpxFromDays(days: ParsedDaySegment[]): string {
 
     return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trail-Strider" xmlns="http://www.topografix.com/GPX/1/1">\n${waypoints}${waypoints ? "\n" : ""}${tracks}\n</gpx>`;
 }
+/**
+ * Creates a GPX document with the whole route as one track. Used when the
+ * backend did not return GPX, route merged from cached pieces.
+ *
+ * @param route - Route GeoJSON.
+ * @returns Complete GPX 1.1 document.
+ */
 function createGpxFromRoute(route: RouteResponse["route"]): string {
     const coords = route.features[0]?.geometry.coordinates ?? [];
     const track = buildTrackXml("Trasa", coords);
     return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Trail-Strider" xmlns="http://www.topografix.com/GPX/1/1">\n${track}\n</gpx>`;
 }
+/**
+ * Root component: keeps the route plan state and connects the map, the
+ * sidebar and the dialogs.
+ *
+ * Holds the points, the computed route, the wild paths option and automatic mode
+ * switches, the day split and its summary, warnings and errors.
+ */
 export function App() {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false)
     const [isAutoMode, setIsAutoMode] = useState(false)
+    const [isOffTrail, setIsOffTrail] = useState(false)
+    const profileFlag: ProfileFlag = isOffTrail ? "w" : "n"
     const [isPreferencesOpen, setIsPreferencesOpen] = useState(false)
     const [routePreferences, setRoutePreferences] = useState<RoutePreferences | null>(null)
     const [routeStats, setRouteStats] = useState<DayStat[] | null>(null)
@@ -178,6 +247,7 @@ export function App() {
     const routeRequestRef = useRef<AbortController | null>(null)
     const segmentCacheRef = useRef(new Map<string, CachedSegment>())
 
+    /** Removes the day split, its GPX, summary and path (the map and totals go back to the plain route). */
     const clearSplit = () => {
         setSplitDays(null)
         setSplitGpx(null)
@@ -269,14 +339,12 @@ export function App() {
 
             setSinglePointRole(null)
 
-            // Usunięto ostatni punkt: wracamy do pustego startu i końca
             if (nextPoints.length === 0) {
                 return [
                     { id: "start-initial", value: "" },
                     { id: "end-initial", value: "" },
                 ]
             }
-            // Przy dwóch polach nie usuwamy kafelka, tylko go czyścimy, żeby zostały pola start i koniec
             if (prev.length === 2) {
                 return prev.map((point) => (point.id === id ? { id: point.id, value: "" } : point))
             }
@@ -400,6 +468,16 @@ export function App() {
         })
     }
 
+    /**
+     * Splits the current route into days with the chosen preferences.
+     *
+     * Sends the route  to `/api/plan`. First tries with `tmax` of the chosen level,
+     * then with a relaxed limit, so the split is computed whenever the backend
+     * can do it. Day times outside the level range only set a warning; a backend
+     * error clears the split and is shown in the sidebar.
+     *
+     * @param preferencesData - Level, number of days and lodging types.
+     */
     const handlePreferencesSubmit = async (preferencesData: RoutePreferences) => {
         if (!routeResponse?.route) {
             setRouteError("Najpierw wyznacz trasę.");
@@ -425,12 +503,8 @@ export function App() {
                     (id) => ACCOMMODATION_ID_TO_TYPES[id] ?? []
                 );
 
-        const profileFlag = preferencesData.offTrail ? "w" as const : "n" as const;
-        const orderedPoints = routeResponse.waypoints;
-
         const basePayload = {
             path: routeResponse.route,
-            points: orderedPoints,
             profile_flag: profileFlag,
             n: preferencesData.days,
             beta: 0.15,
@@ -490,6 +564,15 @@ export function App() {
         }
     };
 
+    /**
+     * Downloads the route as a GPX file.
+     *
+     * With a day split, saves the selected days (all days use the backend GPX);
+     * without a split, saves the whole route.
+     *
+     * @param selectedDayIndices - 0-based indices of days to save.
+     * @param baseFileName - File name without `.gpx`; unsafe characters are replaced.
+     */
     const handleSaveGpx = (selectedDayIndices: number[], baseFileName = "trasa") => {
         const safeBaseName =
             baseFileName
@@ -535,6 +618,15 @@ export function App() {
         URL.revokeObjectURL(url);
     };
 
+    /**
+     * Computes the route through the points that have coordinates.
+     *
+     * In automatic mode, or with 2-3 points, the whole route is requested at
+     * once, only pieces missing from the cache are requested, grouped
+     * into chains of consecutive pieces, and merged with cached ones. The current
+     * BRouter profile (`"n"`/`"w"`) is sent with every request. A newer call
+     * aborts the previous one.
+     */
     const handleCalculateRoute = useCallback(async () => {
         const coordinates = points
             .map((point) => point.coordinates)
@@ -559,6 +651,7 @@ export function App() {
                 const response = await calculateRoute({
                     points: coordinates,
                     mode: isAutoMode ? "a" : "m",
+                    profile_flag: profileFlag,
                 }, abortController.signal)
 
                 if (!abortController.signal.aborted) {
@@ -570,6 +663,7 @@ export function App() {
                 const response = await calculateRoute({
                     points: coordinates,
                     mode: "m",
+                    profile_flag: profileFlag,
                 }, abortController.signal)
 
                 if (!abortController.signal.aborted) {
@@ -584,7 +678,7 @@ export function App() {
             const missingIndices: number[] = []
 
             for (let i = 0; i < numSegments; i++) {
-                const key = getSegmentKey(coordinates[i], coordinates[i + 1])
+                const key = getSegmentKey(coordinates[i], coordinates[i + 1], profileFlag)
                 if (!segmentCacheRef.current.has(key)) {
                     missingIndices.push(i)
                 }
@@ -616,11 +710,12 @@ export function App() {
                     const res = await calculateRoute({
                         points: chainPoints,
                         mode: "m",
+                        profile_flag: profileFlag,
                     }, abortController.signal)
 
                     const extractedSegments = splitResponseIntoSegments(chainPoints, res)
                     for (let i = 0; i < chainPoints.length - 1; i++) {
-                        const key = getSegmentKey(chainPoints[i], chainPoints[i + 1])
+                        const key = getSegmentKey(chainPoints[i], chainPoints[i + 1], profileFlag)
                         segmentCacheRef.current.set(key, extractedSegments[i])
                     }
                 })
@@ -634,7 +729,7 @@ export function App() {
             let totalDuration = 0
 
             for (let i = 0; i < numSegments; i++) {
-                const key = getSegmentKey(coordinates[i], coordinates[i + 1])
+                const key = getSegmentKey(coordinates[i], coordinates[i + 1], profileFlag)
                 const seg = segmentCacheRef.current.get(key)!
 
                 mergedCoords.push(...(i === 0 ? seg.coords : seg.coords.slice(1)))
@@ -682,7 +777,7 @@ export function App() {
                 routeRequestRef.current = null
             }
         }
-    },[points, isAutoMode])
+    },[points, isAutoMode, profileFlag])
 
     useEffect(() => {
         const validCoords = points.filter(p => p.coordinates !== undefined);
@@ -702,7 +797,7 @@ export function App() {
         }, 400);
 
         return () => clearTimeout(timeoutId);
-    }, [points, isAutoMode, handleCalculateRoute]);
+    }, [points, isAutoMode, profileFlag, handleCalculateRoute]);
 
     const [currentPath, setCurrentPath] = useState(
         () => window.location.pathname.replace(/\/+$/, "") || "/"
@@ -721,6 +816,7 @@ export function App() {
     }, []);
 
     const isNotFoundView = currentPath !== "/";
+    /** Goes back to the main view ("/") without reloading the page. */
     const handleGoHome = () => {
         window.history.pushState({}, "", "/");
         setCurrentPath("/");
@@ -776,6 +872,8 @@ export function App() {
                             singlePointRole={singlePointRole}
                             isAutoMode={isAutoMode}
                             onAutoModeToggle={setIsAutoMode}
+                            isOffTrail={isOffTrail}
+                            onOffTrailToggle={setIsOffTrail}
                             onOpenPreferences={() => setIsPreferencesOpen(true)}
                             onOpenSaveRoute={() => setIsSaveRouteOpen(true)}
                             routePreferences={routePreferences}

@@ -151,7 +151,7 @@ def _plan_path(req: PlanRequest) -> dict:
 
 @app.post("/api/plan")
 def plan_lodgings(req: PlanRequest):
-    path = _plan_path(req)
+    path = req.path
     geometry = _route_geometry(path)
     buffers = list(dict.fromkeys(min(req.buffer_m * f, MAX_LODGING_BUFFER_M) for f in BUFFER_FACTORS))
     last_error, prev_count = None, -1

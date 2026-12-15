@@ -1,9 +1,10 @@
-import { useEffect, useState} from "react";
+import { useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Menu, X,ChevronDown, ChevronUp, Download, Route } from "lucide-react";
 import { DAY_COLORS, type RoutePoint, type ElevationPoint, type SinglePointRole, type ParsedDaySegment, type ParkOnRoute } from "@/types/route";
 import type { RoutePreferences, DayStat } from "@/App";
 import ElevationProfile from "@/components/ui/elevation_profile"
 
+/** Props of {@link Sidebar}. */
 interface SidebarProps {
     isOpen: boolean;
     onToggle: () => void;
@@ -16,6 +17,8 @@ interface SidebarProps {
     singlePointRole: SinglePointRole;
     isAutoMode: boolean;
     onAutoModeToggle: (newState: boolean) => void;
+    isOffTrail: boolean;
+    onOffTrailToggle: (newState: boolean) => void;
     onOpenPreferences: () => void;
     onOpenSaveRoute: () => void;
     routePreferences: RoutePreferences | null;
@@ -31,6 +34,15 @@ interface SidebarProps {
     parks?: ParkOnRoute[];
 }
 
+/**
+ * Right-hand route planning panel.
+ *
+ * Shows the automatic mode and wild trails switches, the editable list of
+ * route points (drag & drop, add/remove stops), messages from the backend,
+ * national parks on the route, the "Podziel trasę" button, route totals with
+ * the elevation profile and, after the day split, one expandable card per day.
+ * The panel slides in and out with the side button.
+ */
 export default function Sidebar({
                                     isOpen,
                                     onToggle,
@@ -43,11 +55,10 @@ export default function Sidebar({
                                     singlePointRole,
                                     isAutoMode,
                                     onAutoModeToggle,
+                                    isOffTrail,
+                                    onOffTrailToggle,
                                     onOpenPreferences,
                                     onOpenSaveRoute,
-                                    //routePreferences,
-                                    //routeStats,
-                                    //onCalculateRoute,
                                     isRouteLoading,
                                     routeError,
                                     elevationProfile,
@@ -63,20 +74,30 @@ export default function Sidebar({
     // Local preview of the point order while dragging; sent to the parent only on drop.
     const [draggedPoints, setDraggedPoints] = useState<RoutePoint[] | null>(null);
 
-    useEffect(() => {
-        if (draggedIndex === null) {
-            setDraggedPoints(null)
-        }
-    }, [points, draggedIndex])
-
+    /**
+     * Adds an empty stop tile.
+     *
+     * @param insertIndex - Position in the list where the new tile goes.
+     */
     const addStop = (insertIndex: number) => {
         onAddStop(insertIndex);
     };
 
+    /**
+     * Removes a point from the route.
+     *
+     * @param idToRemove - {@link RoutePoint.id} of the point.
+     */
     const removeStop = (idToRemove: string) => {
         onRemoveStop(idToRemove);
     };
 
+    /**
+     * Passes text typed into a tile to the parent.
+     *
+     * @param id - {@link RoutePoint.id} of the tile.
+     * @param newValue - New text of the input.
+     */
     const updatePointValue = (id: string, newValue: string) => {
         onUpdatePointValue(id, newValue);
     }
@@ -88,7 +109,6 @@ export default function Sidebar({
      * @param index - Index of the dragged tile.
      */
     const handleDragStart = (e: React.DragEvent, index: number) => {
-        // Przeciągamy za uchwyt, ale jako podgląd pokazujemy cały kafelek
         const tile = (e.currentTarget as HTMLElement).closest("[data-point-tile]");
         if (tile instanceof HTMLElement) {
             const rect = tile.getBoundingClientRect();
@@ -124,12 +144,17 @@ export default function Sidebar({
         setDraggedIndex(null);
         setDraggedPoints(null);
     };
+    /** Switches automatic mode (optimized order of stops) on or off. */
     const handleAutoModeToggle = () => {
         const newState = !isAutoMode;
         onAutoModeToggle(newState);
-        /*alert(`Tryb automatyczny: ${newState ? "włączony" : "wyłączony"}`);*/
     };
     const [expandedDays, setExpandedDays] = useState<number[]>([]);
+    /**
+     * Expands or collapses the card of one day.
+     *
+     * @param index - 0-based index of the day.
+     */
     const toggleDay = (index: number) => {
         setExpandedDays(prev =>
             prev.includes(index)
@@ -137,6 +162,12 @@ export default function Sidebar({
                 : [...prev, index]
         );
     };
+    /**
+     * Formats a duration for display.
+     *
+     * @param hours - Duration in hours.
+     * @returns Text such as `"5h 20m"` or `"6h"`.
+     */
     function formatDurationHours(hours: number): string {
         const h = Math.floor(hours);
         const m = Math.round((hours - h) * 60);
@@ -182,6 +213,29 @@ export default function Sidebar({
                         />
                     </button>
                 </div>
+                <div className="mb-4 flex items-center justify-between rounded-xl bg-white/60 px-4 py-3 shadow-sm border border-white/60">
+                    <span className="text-sm font-bold text-slate-700">Trasa na dziko</span>
+                    <button
+                        type="button"
+                        onClick={() => onOffTrailToggle(!isOffTrail)}
+                        disabled={isRouteLoading}
+                        className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-300 ease-in-out focus:outline-none ${
+                            isRouteLoading
+                                ? "cursor-wait border-slate-200 bg-slate-200 opacity-60"
+                                : isOffTrail
+                                    ? "border-green-700 bg-green-700"
+                                    : "border-slate-300 bg-gray-300"
+                        }`}
+                        aria-pressed={isOffTrail}
+                        title="Szlaki i drogi są zawsze uwzględniane; włączenie dodaje odcinki na dziko"
+                    >
+                        <span
+                            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform duration-300 ease-in-out ${
+                                isOffTrail ? "translate-x-6" : "translate-x-0.5"
+                            }`}
+                        />
+                    </button>
+                </div>
                 <div
                     className="flex flex-1 flex-col overflow-y-auto pb-4 pr-2 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-green-700 [&::-webkit-scrollbar-thumb]:rounded-full [scrollbar-width:thin] [scrollbar-color:theme(colors.green.700)_transparent]"
                     onWheel={(e) => e.stopPropagation()}
@@ -193,11 +247,9 @@ export default function Sidebar({
                             Aktualizowanie trasy...
                         </div>
                     )}
-                    {(draggedPoints ?? points).map((point, index) => {
+                    {(draggedIndex !== null && draggedPoints ? draggedPoints : points).map((point, index) => {
                         const isFirst = index === 0;
                         const isLast = index === points.length - 1;
-                        // X jest przy każdym punkcie, który coś zawiera, i przy każdym, gdy punktów jest więcej niż 2.
-                        // Ostatni punkt też da się usunąć (App wtedy czyści trasę do pustego startu i końca).
                         const canDelete = points.length > 2 || Boolean(point.coordinates) || point.value.trim() !== "";
                         const labelText = points.length === 1 && singlePointRole === "end"
                             ? "Koniec trasy"
@@ -289,13 +341,6 @@ export default function Sidebar({
                         );
                     })}
 
-                    {/*<button*/}
-                    {/*    onClick={onCalculateRoute}*/}
-                    {/*    disabled={isRouteLoading}*/}
-                    {/*    className="group relative mt-4 flex h-11 w-full shrink-0 items-center justify-center overflow-hidden rounded-full bg-green-700 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-green-800 disabled:cursor-wait disabled:opacity-60"*/}
-                    {/*>*/}
-                    {/*    {isRouteLoading ? "Wyznaczanie trasy..." : "Wyznacz trasę"}*/}
-                    {/*</button>*/}
                     {routeError && (
                         <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2.5 text-xs font-medium text-amber-900 shadow-xs">
                             {routeError}
@@ -360,58 +405,9 @@ export default function Sidebar({
                         </div>
                     )}
                     <div className="my-4 flex min-h-[100px] w-full shrink-0 items-center justify-center rounded-xl bg-white/40 p-4 shadow-sm backdrop-blur-sm">
-                        {/*<span className="text-sm font-bold text-slate-700">Wykres wysokościowy całej trasy</span>*/}
                         <ElevationProfile data={elevationProfile} />
                     </div>
 
-                    {/*{routePreferences && routePreferences.days > 0 && (*/}
-                    {/*    <div className="mt-2 mb-4 flex w-full flex-col gap-2 shrink-0">*/}
-                    {/*        {Array.from({ length: routePreferences.days }).map((_, index) => {*/}
-                    {/*            const isExpanded = expandedDays.includes(index);*/}
-                    {/*            const backendDistance = routeStats?.[index]?.distance;*/}
-                    {/*            const backendTime = routeStats?.[index]?.time;*/}
-                    {/*            return (*/}
-                    {/*                <div key={index} className="flex w-full flex-col overflow-hidden rounded-xl border border-white/60 bg-white/60 shadow-sm backdrop-blur-sm transition-all duration-300">*/}
-
-                    {/*                    <button*/}
-                    {/*                        onClick={() => toggleDay(index)}*/}
-                    {/*                        className="flex w-full items-center justify-between px-4 py-3 hover:bg-white/80 transition-colors focus:outline-none"*/}
-                    {/*                    >*/}
-                    {/*                        <span className="font-['Luckiest_Guy'] text-lg tracking-wide text-green-700 drop-shadow-sm">*/}
-                    {/*                            Dzień {index + 1}*/}
-                    {/*                        </span>*/}
-                    {/*                        <div className="text-slate-400 transition-transform duration-300">*/}
-                    {/*                            {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}*/}
-                    {/*                        </div>*/}
-                    {/*                    </button>*/}
-
-                    {/*                    <div className={`transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-64 opacity-100' : 'max-h-0 opacity-0'}`}>*/}
-                    {/*                        <div className="flex flex-col gap-2 px-4 pb-4 pt-1">*/}
-
-                    {/*                            <div className="flex w-full items-center justify-between px-1 text-xs md:text-[15px] font-semibold text-slate-600">*/}
-                    {/*                                <div className="flex items-center gap-1">*/}
-                    {/*                                    <span className="text-slate-400">Dystans:</span>*/}
-                    {/*                                    <span>{backendDistance !== undefined && backendDistance !== null ? `${backendDistance} km` : "X km"}</span>*/}
-                    {/*                                </div>*/}
-                    {/*                                <div className="flex items-center gap-1">*/}
-                    {/*                                    <span className="text-slate-400">Czas:</span>*/}
-                    {/*                                    <span>{backendTime ? `${backendTime} h` : "X h"}</span>*/}
-                    {/*                                </div>*/}
-                    {/*                            </div>*/}
-
-                    {/*                            <div className="flex min-h-[80px] w-full items-center justify-center rounded-lg border-2  border-slate-300 bg-white/50 p-2">*/}
-                    {/*                                <span className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">*/}
-                    {/*                                    wykres wysokosciowy dnia*/}
-                    {/*                                </span>*/}
-                    {/*                            </div>*/}
-
-                    {/*                        </div>*/}
-                    {/*                    </div>*/}
-                    {/*                </div>*/}
-                    {/*            );*/}
-                    {/*        })}*/}
-                    {/*    </div>*/}
-                    {/*)}*/}
                     {splitDays && splitDays.length > 0 && (
                         <div className="mt-2 mb-4 flex w-full flex-col gap-2 shrink-0">
                             {splitDays.map((dayData, index) => {

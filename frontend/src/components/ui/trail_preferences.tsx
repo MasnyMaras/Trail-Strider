@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { X, Route, BedSingle, Home, Tent, TreePine, Footprints } from "lucide-react";
+import { X, Route, BedSingle, Home, Tent, TreePine } from "lucide-react";
 
+/** Skill levels; `id` is mapped to the routing level (b/i/a) in App. */
 const DIFFICULTY_OPTIONS = [
     { id: 1, label: "początkujący" },
     { id: 2, label: "średni" },
     { id: 3, label: "zaawansowany" }
 ];
+/** Lodging types the user can choose; `id` is mapped to `app.noclegi` types in App. */
 const ACCOMMODATION_OPTIONS = [
     { id: 1, label: "zakwaterowanie", icon: BedSingle },
     { id: 2, label: "schronisko", icon: Home },
@@ -13,16 +15,18 @@ const ACCOMMODATION_OPTIONS = [
     { id: 4, label: "na dziko", icon: TreePine }
 ];
 
+/** Allowed number of days of the split (the backend accepts the same range). */
 export const MIN_DAYS = 1;
 export const MAX_DAYS = 10;
 
+/** Preferences returned by the dialog. */
 export interface TrailPreferencesValue {
     difficulty: number;
     days: number;
     accommodation: number[];
-    offTrail: boolean;
 }
 
+/** Props of {@link TrailPreferences}. */
 interface TrailPreferencesProps {
     isOpen: boolean;
     onClose: () => void;
@@ -32,6 +36,11 @@ interface TrailPreferencesProps {
 
 const defaultAccommodation = ACCOMMODATION_OPTIONS.map(opt => opt.id);
 
+/**
+ * Dialog with day-split preferences: skill level, number of days (1-10) and
+ * lodging types. Opens with the last submitted values so the user can change
+ * only one thing.
+ */
 export default function TrailPreferences({
                                              isOpen,
                                              onClose,
@@ -41,20 +50,27 @@ export default function TrailPreferences({
     const [difficulty, setDifficulty] = useState<number>(initialPreferences?.difficulty ?? 1);
     const [days, setDays] = useState<number | "">(initialPreferences?.days ?? 1);
     const [accommodation, setAccommodation] = useState<number[]>(initialPreferences?.accommodation ?? defaultAccommodation);
-    const [offTrail, setOffTrail] = useState<boolean>(initialPreferences?.offTrail ?? false);
 
     const [isDayError, setIsDayError] = useState<boolean>(false);
     const [isAccError, setIsAccError] = useState<boolean>(false);
 
     if (!isOpen) return null;
 
+    /**
+     * Checks the number of days.
+     *
+     * @param value - Value of the input (`""` when empty).
+     * @returns `true` when it is not an integer from {@link MIN_DAYS} to {@link MAX_DAYS}.
+     */
     const isDaysInvalid = (value: number | "") =>
         value === "" || !Number.isInteger(value) || value < MIN_DAYS || value > MAX_DAYS;
 
+    /** Closes the dialog without changing the preferences. */
     const handleClose = () => {
         onClose();
     };
 
+    /** Validates the form and passes the preferences to `onSubmit`. */
     const handleSubmit = () => {
         const daysInvalid = isDaysInvalid(days);
         const accInvalid = accommodation.length === 0;
@@ -70,16 +86,21 @@ export default function TrailPreferences({
             difficulty,
             days: days as number,
             accommodation,
-            offTrail,
         });
     };
 
+    /** Shows the days error when the input loses focus with an invalid value. */
     const handleBlur = () => {
         if (isDaysInvalid(days)) {
             setIsDayError(true);
         }
     };
 
+    /**
+     * Selects or deselects one lodging type.
+     *
+     * @param id - Option id from {@link ACCOMMODATION_OPTIONS}.
+     */
     const toggleAccommodation = (id: number) => {
         setAccommodation(prev => {
             const newAcc = prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id];
@@ -209,33 +230,6 @@ export default function TrailPreferences({
                                 wymagany minimum 1 typ noclegu
                             </p>
                         )}
-                    </div>
-
-                    <div className="flex flex-col">
-                        <button
-                            type="button"
-                            onClick={() => setOffTrail(prev => !prev)}
-                            aria-pressed={offTrail}
-                            className="flex w-full items-center justify-between rounded-xl border border-white/60 bg-white px-4 py-3 shadow-sm transition-colors duration-200 hover:bg-slate-50"
-                        >
-                            <div className="flex items-center gap-3 text-left">
-                                <Footprints className={`h-5 w-5 shrink-0 ${offTrail ? 'text-green-700' : 'text-slate-400'}`} strokeWidth={offTrail ? 2.5 : 2} />
-                                <div className="flex flex-col">
-                                    <span className={`text-sm ${offTrail ? 'font-semibold text-slate-800' : 'font-medium text-slate-600'}`}>
-                                        Trasa na dziko
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-300 ease-in-out ${
-                                offTrail ? "bg-green-700" : "bg-slate-300"
-                            }`}>
-                                <span className={`flex h-4 w-4 transform items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 ease-in-out ${
-                                    offTrail ? "translate-x-6" : "translate-x-1"
-                                }`}>
-                                </span>
-                            </div>
-                        </button>
                     </div>
 
                 </div>

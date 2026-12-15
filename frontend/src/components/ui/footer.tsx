@@ -1,3 +1,4 @@
+/** Small copyright label at the bottom of the map. */
 export default function Footer() {
     return (
         <footer className="absolute bottom-1 left-1/2 z-10 w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 pointer-events-none sm:bottom-4">

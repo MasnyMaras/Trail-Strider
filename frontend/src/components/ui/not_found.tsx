@@ -1,10 +1,13 @@
 import { Compass, Home } from "lucide-react";
 
+/** Props of {@link NotFound}. */
 interface NotFoundProps {
     onGoHome?: () => void;
 }
 
+/** 404 page shown for any path other than the main view. */
 export default function NotFound({ onGoHome }: NotFoundProps) {
+    /** Goes back to the main view. */
     const handleHomeClick = () => {
         console.log("[NotFound] Przycisk powrotu do strony głównej");
         alert("Powrót do strony głównej działa");

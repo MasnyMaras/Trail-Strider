@@ -85,48 +85,74 @@ export interface RouteResponse {
     /** The route as a GPX document (XML string). */
     gpx: string
 }
-// park narodowy na trasie
+/** National park crossed by the route (response item of `POST /api/parks`). */
 export interface ParkOnRoute {
     id: number
     name: string
     website: string | null
 }
+/** Lodging chosen for the end of a day (row of `app.noclegi` returned by `/api/plan`). */
 export interface LodgingItem {
     name?: string
     lat: number
     lon: number
+    /** Position along the route [km]. */
     route_km: number
+    /** Distance from the route [m]. */
     distance_m: number
     [key: string]: unknown
 }
 
+/**
+ * Body of `POST /api/plan`.
+ */
 export interface PlanRequest {
+    /** Route to split, as returned by `/api/route`. */
     path: RouteGeoJson
-    points?: Coordinates[]
+    /** Profile the route was computed with; also used for detours to lodgings. */
     profile_flag?: ProfileFlag
+    /** Number of days (1-10). */
     n: number
+    /** Maximum walking time of one day [h]. */
     tmax: number
+    /** Safety margin added to day times (default 0.15). */
     beta?: number
+    /** `"b"` beginner, `"i"` intermediate, `"a"` advanced. */
     level: "b" | "i" | "a"
+    /** Lodging search distance from the route [m]. */
     buffer_m?: number
+    /** Lodging types (`app.noclegi.rodzaj`); `null` means all types. */
     types?: string[] | null
 }
 
+/**
+ * Response of `POST /api/plan` (routing `planner.lodgings`).
+ */
 export interface LodgingsRawResponse {
+    /** Total distance of the final route [m]. */
     dL: number
+    /** Distance of each day [m]. */
     lengths: number[]
+    /** Walking time of each day [h]. */
     times: number[]
+    /** Walking time of the whole route for the chosen level [h]. */
     approx_t: number
+    /** Target time of one day [h]. */
     target_time: number
+    /** Cost of the chosen partition (lower is more even). */
     total_cost: number
+    /** Total ascent [m]. */
     asc: number
+    /** Total descent [m]. */
     desc: number
     elevation_profile?: ElevationPoint[]
+    /** Final route, including detours to lodgings. */
     path: RouteGeoJson
     gpx: string
     lodgings: LodgingItem[]
 }
 
+/** Totals of the whole route after the day split (shown in the sidebar instead of the plain route totals). */
 export interface SplitSummary {
     totalDistanceMeters: number
     totalDurationSeconds: number
@@ -135,6 +161,7 @@ export interface SplitSummary {
     elevationProfile: ElevationPoint[]
 }
 
+/** One day of the split route, ready for the sidebar and the map. */
 export interface ParsedDaySegment {
     day: number
     distanceMeters: number
@@ -143,6 +170,7 @@ export interface ParsedDaySegment {
     elevationProfile: ElevationPoint[]
     geojson: RouteGeoJson
 }
+/** Route and marker colors of days 1-10 (repeated for more days). */
 export const DAY_COLORS = [
     "#15803d", // Dzień 1 - zielony
     "#2563eb", // Dzień 2 - niebieski

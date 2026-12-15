@@ -1,13 +1,22 @@
 import { useState } from "react";
 import { X, Download, ListChecks, AlertCircle } from "lucide-react";
 
+/** Props of {@link SaveRoute}. */
 interface SaveRouteProps {
     isOpen: boolean;
     onClose: () => void;
+    /** Number of days of the split route; 0 means no split (the whole route is saved). */
     daysCount: number;
+    /** Called with 0-based indices of the selected days and the file name without `.gpx`. */
     onSave: (selectedDays: number[], fileName: string) => void;
 }
 
+/**
+ * Dialog for saving the route as a GPX file.
+ *
+ * Lets the user name the file and, after the day split, choose which days to
+ * save (at least one). Without a split it saves the whole route.
+ */
 export default function SaveRoute({ isOpen, onClose, daysCount, onSave }: SaveRouteProps) {
     const [selectedDays, setSelectedDays] = useState<number[]>([]);
     const [fileName, setFileName] = useState<string>("trasa");
@@ -16,6 +25,11 @@ export default function SaveRoute({ isOpen, onClose, daysCount, onSave }: SaveRo
 
     if (!isOpen) return null;
 
+    /**
+     * Selects or deselects one day for saving.
+     *
+     * @param index - 0-based index of the day.
+     */
     const toggleDay = (index: number) => {
         setSelectedDays(prev =>
             prev.includes(index) ? prev.filter(d => d !== index) : [...prev, index]
@@ -23,12 +37,14 @@ export default function SaveRoute({ isOpen, onClose, daysCount, onSave }: SaveRo
         setIsSaveError(false)
     };
 
+    /** Selects all days. */
     const handleSelectAll = () => {
         const allDays = Array.from({ length: daysCount }).map((_, i) => i);
         setSelectedDays(allDays);
         setIsSaveError(false)
     };
 
+    /** Validates the selection, passes it to `onSave` and closes the dialog. */
     const handleSave = () => {
         if (daysCount > 0 && selectedDays.length === 0) {
             setIsSaveError(true)

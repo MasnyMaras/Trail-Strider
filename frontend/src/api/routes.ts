@@ -80,6 +80,13 @@ export async function calculateRoute(
 
     return body
 }
+/**
+ * Great-circle distance between two route vertices (haversine formula).
+ *
+ * @param c1 - First vertex `[lon, lat, elevation]`.
+ * @param c2 - Second vertex `[lon, lat, elevation]`.
+ * @returns Distance in meters (elevation is ignored).
+ */
 function haversineMeters(c1: ElevationCoordinates, c2: ElevationCoordinates): number {
     const R = 6371000
     const toRad = (deg: number) => (deg * Math.PI) / 180
@@ -91,6 +98,16 @@ function haversineMeters(c1: ElevationCoordinates, c2: ElevationCoordinates): nu
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+/**
+ * Turns the `/api/plan` response into one segment per day.
+ *
+ * The full path is cut at the vertex nearest to each chosen lodging
+ * (searching forward from the previous cut). Each day gets its geometry,
+ * elevation profile, the backend distance and time, and its lodging.
+ *
+ * @param raw - Response body of `POST /api/plan`.
+ * @returns Day segments in day order.
+ */
 function parseSplitResponse(raw: LodgingsRawResponse): ParsedDaySegment[] {
     const allCoords = raw.path.features[0]?.geometry.coordinates ?? []
     const lodgings = raw.lodgings ?? []
@@ -159,6 +176,12 @@ function parseSplitResponse(raw: LodgingsRawResponse): ParsedDaySegment[] {
     return days
 }
 
+/**
+ * Builds an elevation profile from route vertices.
+ *
+ * @param coords - Route vertices `[lon, lat, elevation]`.
+ * @returns Cumulative distance and elevation for every vertex.
+ */
 function profileFromCoords(coords: ElevationCoordinates[]): ElevationPoint[] {
     let cumDist = 0
     return coords.map((coord, idx) => {
@@ -167,6 +190,16 @@ function profileFromCoords(coords: ElevationCoordinates[]): ElevationPoint[] {
     })
 }
 
+/**
+ * Totals of the whole split route, shown instead of the plain route totals.
+ *
+ * Distance, ascent/descent and time (DIN 33466 for the chosen level) come
+ * from the backend; the elevation profile is taken from the response or
+ * computed from the full path.
+ *
+ * @param raw - Response body of `POST /api/plan`.
+ * @returns Summary of the whole route after the split.
+ */
 function parseSplitSummary(raw: LodgingsRawResponse): SplitSummary {
     const elevationProfile =
         raw.elevation_profile && raw.elevation_profile.length > 0
@@ -182,6 +215,17 @@ function parseSplitSummary(raw: LodgingsRawResponse): SplitSummary {
     }
 }
 
+/**
+ * Splits a route into days with lodgings (`POST /api/plan`).
+ *
+ * @param payload - Route GeoJSON, BRouter profile, number of days, `tmax`,
+ * level, lodging search buffer and lodging types.
+ * @param signal - Optional `AbortSignal` to cancel the request.
+ * @returns Day segments, GPX of the whole split route, the full path
+ * (including detours to lodgings) and the route summary.
+ * @throws Error with the backend `detail` message (or a generic Polish
+ * message) when the split cannot be computed.
+ */
 export async function splitRouteByDays(
     payload: PlanRequest,
     signal?: AbortSignal
@@ -211,7 +255,13 @@ export async function splitRouteByDays(
     }
 }
 
-// parki narodowe na trasie
+/**
+ * National parks the route goes through (`POST /api/parks`).
+ *
+ * @param path - Route GeoJSON.
+ * @param signal - Optional `AbortSignal` to cancel the request.
+ * @returns Parks with id, name and website; an empty list on an HTTP error.
+ */
 export async function getParksOnRoute(path: RouteGeoJson, signal?: AbortSignal): Promise<ParkOnRoute[]> {
     const response = await fetch("/api/parks", {
         method: "POST",
