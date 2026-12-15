@@ -156,6 +156,8 @@ export function MapView({ isSidebarOpen, regionId, onRegionChange, isRouteLoadin
         map.addControl(new NavigationControl({ visualizePitch: true }), "top-right")
         map.addControl(new LayerToggleControl({ layerId: "trails", label: "szlaki", icon: ICONS.signpost }), "top-right")
         map.addControl(new LayerToggleControl({ layerId: "wild_paths", label: "ścieżki na dziko", icon: ICONS.footprints }), "top-right")
+        map.addControl(new LayerToggleControl({ layerId: "noclegi", label: "noclegi", icon: ICONS.bed }), "top-right")
+        map.addControl(new LayerToggleControl({ layerId: "miejsca", label: "ciekawe miejsca", icon: ICONS.mountain }), "top-right")
         map.addControl(new ScaleControl(), "bottom-left")
 
         // zmiana kursora przy klikaniu na obiekt

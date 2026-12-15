@@ -157,3 +157,25 @@
     @apply font-sans;
     }
 }
+
+
+@media (min-width: 640px) {
+  .maplibregl-ctrl-attrib.maplibregl-compact.maplibregl-compact-show {
+    max-width: 320px;
+  }
+  /* separatory " | " to zwykły tekst – znikają przy font-size: 0 */
+  .maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
+    font-size: 0;
+    line-height: 0;
+  }
+  .maplibregl-compact-show .maplibregl-ctrl-attrib-inner > * {
+    display: block;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .maplibregl-compact-show .maplibregl-ctrl-attrib-inner > small {
+    font-size: 10px;
+    line-height: 13px;
+    margin-top: 2px;
+  }
+}

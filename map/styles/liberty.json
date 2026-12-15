@@ -5,7 +5,8 @@
       "type": "raster-dem",
       "url": "http://localhost:3000/terrain",
       "encoding": "terrarium",
-      "tileSize": 512
+      "tileSize": 512,
+      "attribution": "<span><a href=\"https://mapterhorn.com/attribution\" target=\"_blank\">© Mapterhorn</a>, GUGiK, ÚGKK SR, ANCPI</span><small>produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved</small>"
     },
     "openmaptiles": {
       "type": "vector",
@@ -25,19 +26,23 @@
     },
     "noclegi": {
       "type": "vector",
-      "url": "http://localhost:3000/noclegi"
+      "url": "http://localhost:3000/noclegi",
+      "attribution": "<span><a href=\"https://www.bdl.lasy.gov.pl/portal/\" target=\"_blank\">© Lasy Państwowe (BDL)</a></span>"
     },
     "miejsca": {
       "type": "vector",
-      "url": "http://localhost:3000/miejsca"
+      "url": "http://localhost:3000/miejsca",
+      "attribution": ""
     },
     "parki": {
       "type": "vector",
-      "url": "http://localhost:3000/parki"
+      "url": "http://localhost:3000/parki",
+      "attribution": ""
     },
     "wild_paths": {
       "type": "vector",
-      "url": "http://localhost:3000/wild_paths"
+      "url": "http://localhost:3000/wild_paths",
+      "attribution": ""
     }
   },
   "sprite": [
