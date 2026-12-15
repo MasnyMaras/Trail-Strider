@@ -88,9 +88,11 @@ mbtiles:
   paths:
     - /tiles
 
-# PMTiles nie używamy; jawne ustawienie usuwa ostrzeżenie "Defaulting pmtiles.allow_http"
+# PMTiles: kafle wysokości terenu (Mapterhorn) do cieniowania rzeźby; allow_http: false = tylko pliki lokalne
 pmtiles:
   allow_http: false
+  sources:
+    terrain: /tiles/terrain.pmtiles   # = data/tiles/terrain.pmtiles
 
 fonts:
   paths:

@@ -1811,6 +1811,84 @@ curl -s localhost:3000/wild_paths | grep -o '"fields":{[^}]*}'
 
 
 ---
+# CZĘŚĆ 10. Cieniowanie rzeźby terenu (krok 39)
+
+Dodane 15.12.2026. Plik `data/tiles/terrain.pmtiles` – kafle wysokości terenu (format Terrarium, WebP 512 px,
+zoom 0–12) z projektu Mapterhorn (`https://mapterhorn.com`), wycięte dla trzech regionów. Martin serwuje je jako
+źródło `terrain`, a przeglądarka liczy z nich cieniowanie rzeźby (warstwa `hillshade`, metoda `igor`). Zoom 0–12 to
+dane Copernicus GLO-30 (30 m); na zoomie 12 kafel ma ok. 12 m na piksel, więc wyższe zoomy z tego źródła nic nie dodają.
+
+ℹ️ Dopóki krok 39 nie jest wykonany, mapa działa normalnie, tylko bez cieniowania (konsola przeglądarki: błąd 404
+dla `terrain`).
+
+**Co musi być spełnione:** krok 27 (tabela `app.map_regions`), działa baza i Martin; jednorazowo internet
+(ok. 150 MB z `download.mapterhorn.com`).
+
+| element | gdzie |
+|---|---|
+| obrys regionów do wycinka | `data/terrain/regions.geojson` (z `app.map_regions`) |
+| kafle wysokości | `data/tiles/terrain.pmtiles` |
+| źródło Martina `terrain` | `map/martin.yaml` (sekcja `pmtiles`) |
+| źródło `terrain` i warstwa `hillshade` | `map/styles/liberty.json` |
+
+**Licencje** (lista źródeł Mapterhorn: `https://mapterhorn.com/attribution`): Copernicus GLO-30 – licencja Copernicus,
+wymagany dopisek „produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
+2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved”; GUGiK NMT – art. 40a Prawa
+geodezyjnego i kartograficznego; ÚGKK SR DMR 5.0 – CC BY 4.0; ANCPI LAKI II – OGL-ROU-1.0. Żadna nie ma ograniczeń
+NC ani SA. Mapa pokazuje „© Mapterhorn” w ⓘ (atrybucja zapisana w pliku).
+
+
+---
+
+## Krok 39. Cieniowanie rzeźby terenu
+
+**Wykonaj** (z głównego folderu repozytorium):
+```bash
+mkdir -p data/terrain data/tiles
+docker compose exec -T db psql -U osm -d osm -Atc \
+  "SELECT ST_AsGeoJSON(ST_Transform(ST_SimplifyPreserveTopology(ST_Buffer(ST_Union(geom), 3000), 500), 4326), 5) FROM app.map_regions" \
+  > data/terrain/regions.geojson
+head -c 45 data/terrain/regions.geojson; echo
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data:/data" protomaps/go-pmtiles:v1.30.1 \
+  extract https://download.mapterhorn.com/planet.pmtiles /data/tiles/terrain.pmtiles \
+  --region=/data/terrain/regions.geojson --maxzoom=12
+docker run --rm -v "$PWD/data/tiles:/data" protomaps/go-pmtiles:v1.30.1 show /data/terrain.pmtiles
+docker compose restart martin
+```
+Zapytanie łączy trzy regiony w jeden obszar (ok. 3 km zapasu, uproszczony kształt, współrzędne WGS84).
+`pmtiles extract` pobiera z archiwum Mapterhorn tylko kafle z tego obszaru (ok. 2 tys. kafli, kilkadziesiąt sekund).
+Narzędzie `pmtiles` działa z obrazu Dockera – nic nie trzeba instalować; `--user` sprawia, że plik należy do
+użytkownika, a nie do roota.
+
+**Wymagane:**
+| co | musi pokazać |
+|---|---|
+| `head` | początek `{"type":"MultiPolygon","coordinates":[[[[` |
+| `extract`, ostatnia linia | `Extract transferred ... MB (overfetch 0.05) for an archive size of 148 MB` (ok.) |
+| `show` | `tile type: webp`, `min zoom: 0`, `max zoom: 12`, `bounds: (long: 16.67..., lat: 47.30...) (long: 25.08..., lat: 54.85...)` |
+
+ℹ️ Mapterhorn aktualizuje archiwum, więc przy późniejszym pobraniu rozmiar i liczba kafli mogą się nieco różnić.
+
+**Sprawdź po** (po ok. 30 s od restartu Martina):
+```bash
+docker compose logs martin --tail 25 | grep -E "WARN|ERROR"
+curl -s localhost:3000/terrain | grep -o '"maxzoom":[0-9]*'
+curl -s -o /dev/null -w "%{http_code} %{content_type}\n" localhost:3000/terrain/12/2276/1402
+```
+
+**Wymagane:**
+| co | musi pokazać |
+|---|---|
+| logi Martina | nic |
+| TileJSON | `"maxzoom":12` |
+| kafel z okolic Morskiego Oka | `200 image/webp` |
+| przeglądarka `localhost:5173` (`Ctrl+Shift+R`), Małopolska | cienie zboczy w Tatrach i Beskidach, w ⓘ dopisek „© Mapterhorn” |
+| Pomorze | cieniowanie ledwo widoczne (płaski teren) – to normalne |
+
+✅ **Gotowe.**
+
+
+---
 
 ## Codzienna praca
 

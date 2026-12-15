@@ -1,6 +1,12 @@
 {
   "version": 8,
   "sources": {
+    "terrain": {
+      "type": "raster-dem",
+      "url": "http://localhost:3000/terrain",
+      "encoding": "terrarium",
+      "tileSize": 512
+    },
     "openmaptiles": {
       "type": "vector",
       "url": "http://localhost:3000/malopolskie"
@@ -287,6 +293,17 @@
       ],
       "paint": {
         "fill-color": "rgb(236,238,204)"
+      }
+    },
+    {
+      "id": "hillshade",
+      "type": "hillshade",
+      "source": "terrain",
+      "paint": {
+        "hillshade-method": "igor",
+        "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 14, 0.3],
+        "hillshade-shadow-color": "rgba(71,59,36,0.25)", 
+        "hillshade-highlight-color": "rgba(255,255,255,0.2)"
       }
     },
     {
@@ -673,7 +690,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#cfcdca",
+        "line-color": "#c4c1bb",
         "line-dasharray": [
           0.5,
           0.25
@@ -778,7 +795,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#cfcdca",
+        "line-color": "#c4c1bb",
         "line-opacity": [
           "interpolate",
           [
@@ -1724,7 +1741,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#cfcdca",
+        "line-color": "#c4c1bb",
         "line-width": [
           "interpolate",
           [
@@ -1873,7 +1890,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#cfcdca",
+        "line-color": "#c4c1bb",
         "line-opacity": [
           "interpolate",
           [
@@ -2951,7 +2968,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#cfcdca",
+        "line-color": "#c4c1bb",
         "line-width": [
           "interpolate",
           [
