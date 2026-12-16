@@ -9,11 +9,13 @@ from app.utils.utils import calculate_route_profile, t_din33466
 W_L = 0.0
 W_H = 0.25
 W_J = 0.05
-GAMMA = 0.02
+GAMMA = 0.0
 DETOUR_W = 0.10
 MIN_STAGE_FRAC = 0.4
 MIN_DAY_H = 4.0
 MAX_DAY_H = 16.0
+# day-time windows relative to the target day: first strict (equal days), then the old loose one
+STAGE_WINDOWS = ((0.8, 1.2), (0.75, 1.25), (0.7, 1.3), (0.6, 1.4), (MIN_STAGE_FRAC, None))
 U_MIN = 300.0
 
 def _route_pair(a, b, profile: str = DEFAULT_PROFILE) -> np.ndarray:
@@ -23,7 +25,7 @@ def _route_pair(a, b, profile: str = DEFAULT_PROFILE) -> np.ndarray:
     return np.array([[c[0], c[1], c[2] if len(c) > 2 else np.nan] for c in coords], dtype=float)
 
 def build_stage_matrix(lengths: np.ndarray, ups: np.ndarray, downs: np.ndarray, db_lodgings: list[dict], tmax: float,
-                       beta: float, level: Literal["b", "i", "a"] = "i", lmax=None, hmax=None, tmin=0.0):
+                       beta: float, level: Literal["b", "i", "a"] = "i", lmax=None, hmax=None, tmin=0.0, thi=None):
     """
     Builds a matrix of possible hiking stages between route points
     and available lodgings.
@@ -73,7 +75,12 @@ def build_stage_matrix(lengths: np.ndarray, ups: np.ndarray, downs: np.ndarray, 
     lod_idx = np.array([-1] + list(range(len(db_lodgings))) + [-1])[order]
     if lmax: T[dL > lmax] = np.inf
     if hmax: T[dH_up > hmax] = np.inf
-    if tmin > 0: T[:, :-1][T[:, :-1] < tmin] = np.inf
+    if thi:
+        # strict window: also the last stage must be at least tmin
+        if tmin > 0: T[T < tmin] = np.inf
+        T[T > thi] = np.inf
+    elif tmin > 0:
+        T[:, :-1][T[:, :-1] < tmin] = np.inf
 
     return names, idx, T, dL, lod_idx, detour, dH_up
 
@@ -237,16 +244,21 @@ def lodgings(path: dict[str, Any], db_lodgings: list[dict],
         raise ValueError(f"Dla podanych parametrów trasy znaleziono o {n - 1 - len(db_lodgings)} noclegów za mało. "
                          f"Zmniejsz liczbę dni lub zwiększ obszar wyszukiwania noclegów.")
 
-    names, idx, T, dL_mat, lod_idx, detour, dU_mat = build_stage_matrix(
-        lengths, ups, downs, db_lodgings, tmax, beta, level, tmin=MIN_STAGE_FRAC * t_target)
-    node_pen = DETOUR_W * (detour / 1000.0) ** 2
-    try:
-        bounds, total_cost = partition_dp(T, t_target, n, node_pen, dL=dL_mat, l_target=lengths[-1] / n,
-                                          dU=dU_mat, u_target=ups[-1] / n)
-    except ValueError:
+    for lo, hi in STAGE_WINDOWS:
+        names, idx, T, dL_mat, lod_idx, detour, dU_mat = build_stage_matrix(
+            lengths, ups, downs, db_lodgings, tmax, beta, level,
+            tmin=lo * t_target, thi=hi * t_target if hi else None)
+        node_pen = DETOUR_W * (detour / 1000.0) ** 2
+        try:
+            bounds, total_cost = partition_dp(T, t_target, n, node_pen, dL=dL_mat, l_target=lengths[-1] / n,
+                                              dU=dU_mat, u_target=ups[-1] / n)
+            break
+        except ValueError:
+            continue
+    else:
         raise ValueError("Nie znaleziono noclegów dla podanych parametrów trasy. "
                          "Zmień liczbę dni, zwiększ limit czasu etapu "
-                         "lub zwiększ obszar wyszukiwania noclegów.") from None
+                         "lub zwiększ obszar wyszukiwania noclegów.")
 
     stops, chosen_lodgings = [], []
     for b in bounds[1:]:

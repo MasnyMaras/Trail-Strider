@@ -21,6 +21,14 @@ MAX_LODGING_BUFFER_M = 15000
 MAX_DAYS = 10
 BUFFER_FACTORS = (1, 2, 3)
 
+PARK_WARNING = "Trasa przechodzi przez park narodowy – w parku prowadzimy wyłącznie szlakami, tryb „na dziko” został wyłączony dla tej trasy."
+
+
+def _crosses_national_park(geometry: dict) -> bool:
+    """True when the route crosses a national park (natural parks such as Parcul Natural ... are skipped)."""
+    return any("Natural" not in p["name"] for p in parks_on_route(geometry))
+
+
 def _is_no_lodgings(e: HTTPException) -> bool:
     return isinstance(e.detail, dict) and e.detail.get("code") == "no_lodgings"
 
@@ -90,6 +98,16 @@ def search_places(q: str = Query(min_length=2, max_length=100)):
 @app.post("/api/route")
 def plan_route(req: RouteRequest):
     route = get_route(req.points, req.mode, req.profile_flag)
+    warning = None
+    if req.profile_flag == "w":
+        try:
+            geometry = route["route"]["features"][0]["geometry"]
+        except (KeyError, IndexError, TypeError):
+            geometry = None
+        if geometry and _crosses_national_park(geometry):
+            # off-trail inside national parks is not allowed: recompute with the trails-only profile
+            route = get_route(req.points, req.mode, "n")
+            warning = PARK_WARNING
     try:
         feature = route["route"]["features"][0]
         feature["properties"] = {}
@@ -102,6 +120,7 @@ def plan_route(req: RouteRequest):
         ]
         route["total_distance_meters"] = round(route["total_distance_meters"])
         route["estimated_duration_seconds"] = round(route["estimated_duration_seconds"])
+        route["warning"] = warning
     except (KeyError, IndexError, TypeError, ValueError) as e:
         logger.warning("invalid route from routing: %r", e)
         raise HTTPException(status_code=502, detail="invalid route from routing service")
@@ -131,6 +150,8 @@ def _plan_path(req: PlanRequest) -> dict:
 def plan_lodgings(req: PlanRequest):
     path = req.path
     geometry = _route_geometry(path)
+    # spurs to lodgings must not go off-trail inside a national park either
+    profile_flag = "n" if req.profile_flag == "w" and _crosses_national_park(geometry) else req.profile_flag
     buffers = list(dict.fromkeys(min(req.buffer_m * f, MAX_LODGING_BUFFER_M) for f in BUFFER_FACTORS))
     last_error, prev_count = None, -1
     for buffer_m in buffers:
@@ -147,7 +168,7 @@ def plan_lodgings(req: PlanRequest):
 
         db_lodgings = json.loads(json.dumps(db_lodgings, default=float))
         try:
-            result = get_lodgings(path, db_lodgings, req.n, req.tmax, req.beta, req.level, req.profile_flag)
+            result = get_lodgings(path, db_lodgings, req.n, req.tmax, req.beta, req.level, profile_flag)
         except HTTPException as e:
             if _is_no_lodgings(e):
                 last_error = e
