@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Stage 3: merge types, snap to roads, merge with the base pbf, renumber, build rd5.
+"""Stage 3: merge types, snap to roads, apply to the country pbf, renumber, build rd5.
 
-python utils/3_build.py --country poland
-python utils/3_build.py --country romania
-python utils/3_build.py --country poland,romania --out-dir segments_all
+python utils/3_build.py --country poland,romania --out-dir segments_all [--no-rd5]
 """
 import argparse
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,11 +13,24 @@ from pathlib import Path
 import pandas as pd
 import geopandas as gpd
 
-from utils.utils_for_utils.common import REGIONS, BASE, DATA, HIGHWAYS, TYPE_ORDER, region_dir, osm_dir, run, log
+from common import (REGIONS, BASE, DATA, HIGHWAYS, LOOKUPS, TYPE_ORDER, region_dir, osm_dir,
+                    run, log)
 
 UTILS = Path(__file__).parent
 MIN_LEN_M = 50
 OVERLAP_BUF_M = 3
+BBOX_PAD = 0.05     # degrees around the paths when extracting roads
+
+# -------------------------------------------------------------------------------------------------
+
+
+def check_lookups():
+    """Types missing from lookups.dat would be dropped from the rd5 tiles."""
+    have = set(re.findall(r"^off-trail:type;\d+ (\S+)", LOOKUPS.read_text(), re.M))
+    missing = [t for t in TYPE_ORDER if t not in have]
+    if missing:
+        raise SystemExit(f"{LOOKUPS} lacks off-trail:type {missing} (run utils/patch_lookups.py)")
+
 
 
 def merge_types(region):
@@ -50,16 +63,22 @@ def merge_types(region):
     return path
 
 
-def roads_for(region, base, paths):
-    """Roads from the base pbf within the bbox of the region's paths."""
+def roads_for(region, countries, base, paths):
     out = osm_dir(region) / "roads.osm.pbf"
-    if out.exists():
-        return out
+    meta = osm_dir(region) / "roads_bbox.json"
     x0, y0, x1, y1 = gpd.read_file(paths).total_bounds
-    bbox = f"{x0 - 0.05},{y0 - 0.05},{x1 + 0.05},{y1 + 0.05}"
+    if out.exists() and meta.exists():
+        b = json.loads(meta.read_text())
+        newer = any(Path(BASE[c]).stat().st_mtime > out.stat().st_mtime for c in countries)
+        inside = b[0] <= x0 and b[1] <= y0 and b[2] >= x1 and b[3] >= y1
+        if not newer and inside:
+            return out
+    bbox = [x0 - BBOX_PAD, y0 - BBOX_PAD, x1 + BBOX_PAD, y1 + BBOX_PAD]
     tmp = osm_dir(region) / "roads_bbox.osm.pbf"
-    run(["osmium", "extract", "-b", bbox, "--strategy", "complete_ways", base, "-o", tmp, "--overwrite"])
+    run(["osmium", "extract", "-b", ",".join(map(str, bbox)), "--strategy", "complete_ways",
+         base, "-o", tmp, "--overwrite"])
     run(["osmium", "tags-filter", tmp, HIGHWAYS, "-o", out, "--overwrite"])
+    meta.write_text(json.dumps(bbox))
     return out
 
 
@@ -69,6 +88,8 @@ def main():
     ap.add_argument("--out-dir", default=None)
     ap.add_argument("--no-rd5", action="store_true", help="stop after the pbf")
     a = ap.parse_args()
+    if not a.no_rd5:
+        check_lookups()
 
     countries = a.country.split(",")
     name = "_".join(countries)
@@ -86,7 +107,7 @@ def main():
     oscs = []
     for i, r in enumerate(regions):
         paths = merge_types(r)
-        roads = roads_for(r, base, paths)
+        roads = roads_for(r, countries, base, paths)
         osc = work / f"{r}.osc"
         # per-region ID offsets keep negative IDs unique across regions
         run([sys.executable, UTILS / "snap_and_export_b.py", "--inp", paths, "--roads", roads,

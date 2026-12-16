@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Stage 2: OSM exclusions + slope filter.
 
-python utils/2_filter.py --region malopolskie [--types power_line] [--max-slope 15]
-Input: data/<region>/candidates_*.geojson,
-Output: filtered_<type>.geojson
+python utils/2_filter.py --region malopolskie [--types power_line,stream] [--max-slope 15]
 """
 import argparse
 
@@ -14,11 +12,12 @@ import rasterio
 import shapely
 import shapely.ops
 
-from utils.utils_for_utils.common import REGIONS, layer, buildings, empty_gdf, log, region_dir
+from common import REGIONS, layer, buildings, empty_gdf, log, region_dir
 
 MIN_LEN_M = 50
 STEP_M = 10
 BUILD_BUF_M = 30
+BARRIER_BUF_M = 3   # around motorways, railways, rivers
 
 
 def load(path, crs, geom_types):
@@ -50,7 +49,7 @@ def load_near(path, crs, lines, dist, chunk=200_000):
 
 
 def cut_out(lines, mask):
-    if len(mask) == 0:
+    if len(mask) == 0 or len(lines) == 0:
         return lines
     return gpd.overlay(lines, mask, how="difference", keep_geom_type=True)
 
@@ -69,7 +68,7 @@ def slope_filter(lines, slope_path, crs, max_deg, step):
             dists = np.linspace(0, geom.length, n + 1)
             pts = shapely.line_interpolate_point(geom, dists)
             cols, rows = inv * (shapely.get_x(pts), shapely.get_y(pts))
-            cols, rows = cols.astype(int), rows.astype(int)
+            cols, rows = np.floor(cols).astype(int), np.floor(rows).astype(int)
             inside = (rows >= 0) & (rows < h) & (cols >= 0) & (cols < w)
             vals = np.full(len(dists), np.nan)
             vals[inside] = arr[rows[inside], cols[inside]]
@@ -108,29 +107,28 @@ def main():
         files = [f for f in files if f.stem.replace("candidates_", "") in want]
     if not files:
         raise SystemExit(f"No candidates_*.geojson in {d}")
+    for f in files:
+        (d / f.name.replace("candidates_", "filtered_")).unlink(missing_ok=True)
 
     c = gpd.GeoDataFrame(pd.concat([gpd.read_file(f).to_crs(crs) for f in files],
                                    ignore_index=True), crs=crs)
     log(f"{a.region}: {len(c)} candidates / {c.length.sum() / 1000:.0f} km")
 
     c = cut_out(c, load(layer(a.region, "excl_areas"), crs, ["Polygon", "MultiPolygon"]))
-
     bld = load_near(buildings(a.region), crs, c, BUILD_BUF_M)
     bld["geometry"] = bld.geometry.buffer(BUILD_BUF_M)
     c = cut_out(c, bld)
 
     bar = load(layer(a.region, "barriers"), crs, ["LineString", "MultiLineString"])
-    bar["geometry"] = bar.geometry.buffer(3)
+    bar["geometry"] = bar.geometry.buffer(BARRIER_BUF_M)
     c = cut_out(c, bar)
     log(f"after exclusions: {len(c)} / {c.length.sum() / 1000:.0f} km")
 
     c = c.explode(index_parts=False)
     c = c[c.geometry.type == "LineString"].reset_index(drop=True)
-
     c = slope_filter(c, cfg["slope"], crs, a.max_slope, STEP_M)
-    log(f"after slope filter (<= {a.max_slope} deg): {len(c)} / {c.length.sum() / 1000:.0f} km")
-
     c = c[c.length >= MIN_LEN_M].copy()
+    log(f"after slope filter (<= {a.max_slope} deg): {len(c)} / {c.length.sum() / 1000:.0f} km")
 
     for t, g in c.groupby("off-trail:type"):
         out = d / f"filtered_{t}.geojson"
