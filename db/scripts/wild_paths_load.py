@@ -1,6 +1,8 @@
-# Ścieżki „na dziko” (off-trail) - tabela app.wild_paths dla Martin.
-# Wymaga pliku data/wild_paths.geojson (dysk). Uruchamiać z głównego folderu repozytorium, w db/.venv:
-#   python db/scripts/wild_paths_load.py
+"""Load off-trail paths into app.wild_paths (served by Martin).
+
+Requires data/wild_paths.geojson (team drive). Run from the repository root in db/.venv:
+    python db/scripts/wild_paths_load.py
+"""
 import json
 import os
 from pathlib import Path
@@ -23,17 +25,17 @@ with psycopg.connect(host="127.0.0.1", port=5432, user=os.environ["POSTGRES_USER
     conn.execute("""
         CREATE TABLE app.wild_paths (
             id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-            type text NOT NULL,       -- off-trail:type, np. stream, power_line, meadow
-            tier smallint NOT NULL,   -- off-trail:tier: 1, 2, 3 (niższy = ważniejszy w pipeline Artura)
+            type text NOT NULL,       -- off-trail:type, e.g. stream, power_line, meadow
+            tier smallint NOT NULL,   -- off-trail:tier: 1, 2, 3 (lower = more important)
             geom geometry(LineString, 3857) NOT NULL
         )""")
-    # GeoJSON (EPSG:4326) -> geometria w układzie bazy (EPSG:3857)
+    # GeoJSON (EPSG:4326) -> EPSG:3857
     with conn.cursor() as cur:
         cur.executemany("INSERT INTO app.wild_paths (type, tier, geom) "
                         "VALUES (%s, %s, ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326), 3857))", rows)
     conn.execute("CREATE INDEX wild_paths_geom_idx ON app.wild_paths USING gist (geom)")
     conn.execute("ANALYZE app.wild_paths")
-    # komentarz w formacie JSON: Martin dołącza go do opisu źródła (TileJSON)
+    # JSON comment: Martin adds it to the source TileJSON
     conn.execute("""COMMENT ON TABLE app.wild_paths IS '{"description": "Ścieżki na dziko (off-trail) z utils/; db/scripts/wild_paths_load.py", "attribution": "© OpenStreetMap contributors"}'""")
 
     print("w bazie:", conn.execute("SELECT count(*) FROM app.wild_paths").fetchone()[0])

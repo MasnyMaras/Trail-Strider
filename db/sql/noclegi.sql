@@ -18,7 +18,7 @@ CREATE TABLE app.noclegi (
     telefon text,
     geom geometry(Point, 3857) NOT NULL
 );
--- noclegi z osm
+-- Lodgings from OSM
 INSERT INTO app.noclegi (zrodlo, zrodlo_id, rodzaj, nazwa, www, telefon, geom)
 SELECT 'osm', osm_id,
     CASE
@@ -42,7 +42,7 @@ FROM (
 ) o
 WHERE tags->>'tourism' IN ('camp_site', 'alpine_hut', 'wilderness_hut', 'hostel', 'guest_house', 'chalet', 'hotel', 'motel');
 
--- Lasy Państwowe - miejsca i pola biwakowe
+-- State Forests (BDL) camping spots, campsites and huts
 INSERT INTO app.noclegi (zrodlo, zrodlo_id, rodzaj, nazwa, geom)
 SELECT 'lp', tabela || ':' || id,
        CASE props->>'tur_obj_desc'
@@ -58,6 +58,7 @@ FROM (
     SELECT 'kubaturowe', id, props, geom FROM bdl.noclegi_kubaturowe
 ) l;
 
+-- Drop OSM campsites that duplicate a BDL one (within 50 m)
 DELETE FROM app.noclegi o
 USING app.noclegi l
 WHERE o.zrodlo = 'osm' AND l.zrodlo = 'lp'
@@ -66,17 +67,18 @@ WHERE o.zrodlo = 'osm' AND l.zrodlo = 'lp'
   AND ST_DWithin(o.geom, l.geom, 90)
   AND ST_DWithin(ST_Transform(o.geom, 2180), ST_Transform(l.geom, 2180), 50);
 
--- zanocuj w lesie
-
+-- "Zanocuj w lesie" forest camping points
 INSERT INTO app.noclegi (zrodlo, zrodlo_id, rodzaj, nazwa, super, woda_rodzaj, woda_odl_m, geom)
 SELECT 'zanocuj', id::text, 'zanocuj_w_lesie', NULL, super, woda_rodzaj, woda_odl_m, geom
 FROM bdl.zanocuj_punkty;
--- nocleg na dziko
+-- Wild camping points (Maramureș), created by db/scripts/dziko_punkty.py
 CREATE TABLE IF NOT EXISTS app.dziko_punkty (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     woda_odl_m real NOT NULL, geom geometry(Point, 3857) NOT NULL);
 INSERT INTO app.noclegi (zrodlo, zrodlo_id, rodzaj, super, woda_odl_m, geom)
 SELECT 'dziko', id::text, 'dziko', true, woda_odl_m, geom
 FROM app.dziko_punkty;
+
+-- Keep only lodgings inside the supported regions
 CREATE TEMP TABLE t_regiony ON COMMIT DROP AS
 SELECT ST_BuildArea(geom) AS geom
 FROM boundaries

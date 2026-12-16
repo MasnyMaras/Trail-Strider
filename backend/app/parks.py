@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.db import engine
 
-# parki narodowe, przez które przechodzi trasa
+# National parks intersected by the route.
 PARKS_ON_ROUTE = text("""
     SELECT p.id, p.nazwa AS name, p.www AS website
     FROM app.parki p
@@ -14,7 +14,7 @@ PARKS_ON_ROUTE = text("""
 
 
 def parks_on_route(geometry: dict) -> list[dict]:
-    """Parki na trasie (geometry: GeoJSON LineString); pusta lista, gdy nie ma bazy albo tabeli app.parki."""
+    """Return parks crossed by the route (GeoJSON LineString); empty list if the database or app.parki is missing."""
     try:
         with engine.connect() as conn:
             rows = conn.execute(PARKS_ON_ROUTE, {"geom": json.dumps(geometry)})

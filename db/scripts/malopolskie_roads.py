@@ -1,4 +1,4 @@
-"""Drogi całego województwa małopolskiego z bazy PostGIS, w 3 klasach."""
+"""Plot all roads of the Małopolskie voivodeship from PostGIS in 3 classes."""
 import os
 import time
 from pathlib import Path
@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from dotenv import load_dotenv
 from sqlalchemy import URL, create_engine
 
-# --- Połączenie z bazą: dane logowania z .env (hasło nie jest w kodzie) ---
+# credentials come from .env
 load_dotenv()
 engine = create_engine(URL.create(
     "postgresql+psycopg",
@@ -18,9 +18,9 @@ engine = create_engine(URL.create(
     database=os.environ["POSTGRES_DB"],
 ))
 
-# --- Drogi samochodowe z podziałem na 3 klasy (do różnej grubości linii) ---
+# roads split into 3 classes (different line widths)
 DROGI = """
-    WITH w AS MATERIALIZED (   -- granica województwa liczona raz
+    WITH w AS MATERIALIZED (   -- compute the boundary once
         SELECT ST_BuildArea(geom) AS geom FROM boundaries
         WHERE tags->>'name' = 'województwo małopolskie' AND tags->>'admin_level' = '4'
     )
@@ -46,16 +46,16 @@ GRANICA = """
     WHERE tags->>'name' = 'województwo małopolskie' AND tags->>'admin_level' = '4'
 """
 
-# klasa: (kolor, grubość) - kolejność = kolejność rysowania (główne na wierzchu)
+# class: (colour, width); dict order = drawing order, main roads on top
 STYL = {"lokalne": ("lightgray", 0.2), "srednie": ("gray", 0.6), "glowne": ("black", 1.2)}
 
-# --- Pobranie danych ---
+# fetch data
 t = time.perf_counter()
 drogi = gpd.read_postgis(DROGI, engine, geom_col="geom")
 granica = gpd.read_postgis(GRANICA, engine, geom_col="geom")
 print(f"Pobrano z bazy w {time.perf_counter() - t:.1f} s ({len(drogi):,} odcinków dróg)")
 
-# --- Rysowanie ---
+# plot
 fig, ax = plt.subplots(figsize=(16, 14))
 for klasa, (kolor, grubosc) in STYL.items():
     drogi[drogi["klasa"] == klasa].plot(ax=ax, color=kolor, linewidth=grubosc)

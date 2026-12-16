@@ -8,27 +8,27 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
  
-# --- Usługa WFS mapy turystycznej BDL ---
+# BDL (Forest Data Bank) tourist map WFS service
 WFS = ("https://mapserver.bdl.lasy.gov.pl/arcgis/services/"
        "WFS_BDL_mapa_turystyczna/MapServer/WFSServer")
 PREFIKS = "WFS_BDL_mapa_turystyczna:"
  
-# nazwa pliku wynikowego: nazwa warstwy w usłudze
+# output file name: layer name in the service
 WARSTWY = {
-    "zanocuj_w_lesie": "Obszar_programu_Zanocuj_w_lesie",        # poligony programu
-    "noclegi_powierzchniowe": "Powierzchniowa_baza_noclegowa",   # miejsca i pola biwakowe
-    "noclegi_kubaturowe": "Kubaturowa_baza_noclegowa",           # schroniska, kwatery (budynki)
+    "zanocuj_w_lesie": "Obszar_programu_Zanocuj_w_lesie",        # programme areas
+    "noclegi_powierzchniowe": "Powierzchniowa_baza_noclegowa",   # camping spots and campsites
+    "noclegi_kubaturowe": "Kubaturowa_baza_noclegowa",           # huts, guest rooms (buildings)
 }
  
 KATALOG = Path("data/bdl")
-STRONA = 500          # ile obiektów w jednym zapytaniu
-PROBY = 3             # ile razy ponawiać nieudane zapytanie
-TIMEOUT = 180         # sekundy na jedno zapytanie
+STRONA = 500          # features per request (page size)
+PROBY = 3             # attempts per request
+TIMEOUT = 180         # seconds per request
 NAGLOWKI = {"User-Agent": "Trail-Strider (projekt studencki, Politechnika Gdanska)"}
  
  
 def pobierz(parametry: dict) -> bytes:
-    """Jedno zapytanie GetFeature; przy błędzie sieci ponawia z rosnącą przerwą."""
+    """Run one GetFeature request, retrying network errors with increasing delay."""
     url = WFS + "?" + urllib.parse.urlencode(
         {"service": "WFS", "version": "2.0.0", "request": "GetFeature", **parametry})
     for proba in range(1, PROBY + 1):
@@ -44,7 +44,7 @@ def pobierz(parametry: dict) -> bytes:
  
  
 def liczba_na_serwerze(typ: str) -> int:
-    """Ile obiektów ma warstwa według serwera (resultType=hits nie zwraca danych)."""
+    """Return the feature count reported by the server (resultType=hits, no data)."""
     xml = pobierz({"typeNames": PREFIKS + typ, "resultType": "hits"}).decode("utf-8", "replace")
     wynik = re.search(r'numberMatched="(\d+)"', xml)
     if not wynik:
@@ -53,13 +53,13 @@ def liczba_na_serwerze(typ: str) -> int:
  
  
 def klucz(obiekt: dict) -> str:
-    """Identyfikator obiektu do wykrywania powtórek między stronami."""
+    """Return a feature id used to detect duplicates across pages."""
     wlasciwosci = obiekt.get("properties") or {}
     return str(wlasciwosci.get("GmlID") or obiekt.get("id") or json.dumps(obiekt, sort_keys=True))
  
  
 def pobierz_warstwe(typ: str) -> dict:
-    """Pobiera całą warstwę strona po stronie i skleja w jeden FeatureCollection."""
+    """Download a whole layer page by page into one FeatureCollection."""
     obiekty, widziane, crs, start = [], set(), None, 0
     while True:
         tresc = pobierz({"typeNames": PREFIKS + typ, "outputFormat": "GEOJSON",
@@ -73,7 +73,7 @@ def pobierz_warstwe(typ: str) -> dict:
         nowe = [o for o in strona.get("features", []) if klucz(o) not in widziane]
         widziane.update(klucz(o) for o in nowe)
         obiekty.extend(nowe)
-        # koniec: strona niepełna albo serwer zaczął zwracać to samo
+        # stop on a partial page or when the server starts repeating features
         if len(strona.get("features", [])) < STRONA or not nowe:
             break
         start += STRONA

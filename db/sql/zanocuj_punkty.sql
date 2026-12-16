@@ -1,4 +1,6 @@
-
+-- Camping points for the "Zanocuj w lesie" programme: one point per
+-- ~5 km2 grid cell (bok_m), preferably on a path, with the nearest water.
+-- Usage: psql -v wojewodztwo='województwo pomorskie' -f db/sql/zanocuj_punkty.sql
 \if :{?wojewodztwo}
 \else
 \set wojewodztwo 'województwo małopolskie'
@@ -9,21 +11,21 @@
 
 BEGIN;
 
--- Granica województwa
+-- Voivodeship boundary (EPSG:2180 for metric distances)
 CREATE TEMP TABLE t_region ON COMMIT DROP AS
 SELECT g AS geom_m, ST_Transform(g, 3857) AS geom
 FROM (SELECT ST_Transform(ST_BuildArea(geom), 2180) AS g FROM boundaries
       WHERE tags->>'name' = :'wojewodztwo' AND tags->>'admin_level' = '4') x
 WHERE g IS NOT NULL;
 
--- Obszary programu
+-- Programme areas inside the voivodeship
 CREATE TEMP TABLE t_obszary ON COMMIT DROP AS
 SELECT z.id AS obszar_id, z.geom, ST_Transform(z.geom, 2180) AS geom_m,
        ST_Expand(ST_Envelope(z.geom), 3000) AS bbox
 FROM bdl.zanocuj_w_lesie z, t_region r
 WHERE ST_Intersects(z.geom, r.geom);
 
--- Ścieżki i drogi leśne w obszarach
+-- Forest paths and tracks inside the areas
 CREATE TEMP TABLE t_sciezki ON COMMIT DROP AS
 SELECT obszar_id, geom
 FROM (
@@ -39,13 +41,13 @@ WHERE NOT ST_IsEmpty(geom);
 CREATE INDEX ON t_sciezki USING gist (geom);
 ANALYZE t_sciezki;
 
--- Siatka
+-- Grid cells clipped to the areas
 CREATE TEMP TABLE t_komorki ON COMMIT DROP AS
 SELECT o.obszar_id, g.i, g.j, ST_Intersection(g.geom, o.geom_m) AS geom
 FROM t_obszary o, ST_SquareGrid(:bok_m, o.geom_m) g
 WHERE ST_Intersects(g.geom, o.geom_m);
 
---miejsce na ścieżce najbliższe środka komórki
+-- Point on a path closest to the cell centre
 CREATE TEMP TABLE t_punkty ON COMMIT DROP AS
 SELECT k.obszar_id, ST_ClosestPoint(s.geom, ST_PointOnSurface(k.geom)) AS geom_m,
        true AS przy_sciezce
@@ -57,14 +59,14 @@ CROSS JOIN LATERAL (
 ) s
 WHERE s.geom IS NOT NULL AND NOT ST_IsEmpty(s.geom);
 
--- Obszar bez ścieżek
+-- Areas without paths get one point inside the area
 INSERT INTO t_punkty (obszar_id, geom_m, przy_sciezce)
 SELECT o.obszar_id, ST_PointOnSurface(o.geom_m), false
 FROM t_obszary o
 WHERE NOT EXISTS (SELECT 1 FROM t_punkty p WHERE p.obszar_id = o.obszar_id);
 CREATE INDEX ON t_punkty USING gist (geom_m);
 
--- Woda
+-- Permanent water sources near the areas
 CREATE TEMP TABLE t_woda ON COMMIT DROP AS
 SELECT rodzaj, ST_Transform(geom, 2180) AS geom
 FROM (
@@ -85,7 +87,7 @@ WHERE COALESCE(tags->>'intermittent', '') <> 'yes'
 CREATE INDEX ON t_woda USING gist (geom);
 ANALYZE t_woda;
 
--- Tabela wynikowa
+-- Result table (rows for this voivodeship are replaced)
 CREATE TABLE IF NOT EXISTS bdl.zanocuj_punkty (
     id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     obszar_id    integer NOT NULL,
@@ -115,7 +117,7 @@ LEFT JOIN LATERAL (
 
 ANALYZE bdl.zanocuj_punkty;
 
--- Podsumowanie
+-- Summary
 SELECT :'wojewodztwo'                                            AS wojewodztwo,
        (SELECT count(*) FROM t_obszary)                          AS obszary,
        count(*)                                                  AS punkty,

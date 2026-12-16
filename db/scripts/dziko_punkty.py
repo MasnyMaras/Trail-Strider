@@ -1,11 +1,11 @@
-import math
+"""Wild camping points in Maramureș: flat forest spots near water, away from buildings and parks."""
 import os
 
 import psycopg
 import rasterio
 from dotenv import load_dotenv
 
-# woda z OSM, w metrach
+# OSM water sources in EPSG:3844 (metres)
 WODA = """
 CREATE TEMP TABLE woda AS
 SELECT ST_Transform(geom, 3844) AS geom FROM points
@@ -16,7 +16,7 @@ UNION ALL
 SELECT ST_Transform(geom, 3844) FROM polygons WHERE tags->>'natural' = 'water';
 CREATE INDEX ON woda USING gist (geom);
 """
-#odleglosc od zabudowan
+# built-up areas (points within 200 m are rejected)
 ZABUDOWA = """
 CREATE TEMP TABLE zabudowa AS
 SELECT ST_Transform(p.geom, 3844) AS geom
@@ -29,6 +29,7 @@ WHERE p.geom && r.bbox
 CREATE INDEX ON zabudowa USING gist (geom);
 """
 
+# forests
 LAS = """
 CREATE TEMP TABLE las AS
 SELECT ST_Transform(p.geom, 3844) AS geom
@@ -40,6 +41,7 @@ WHERE p.geom && r.bbox
 CREATE INDEX ON las USING gist (geom);
 """
 
+# strictly protected areas (camping not allowed)
 PARKI = """
 CREATE TEMP TABLE parki AS
 SELECT ST_Transform(g, 3844) AS geom
@@ -50,7 +52,7 @@ WHERE g IS NOT NULL;
 CREATE INDEX ON parki USING gist (geom);
 """
 
-# punkty co 100 m na ścieżkach Maramuresu i odległość do najbliższej wody
+# points every 100 m along Maramureș paths with distance to the nearest water
 PUNKTY = """
 WITH region AS (
     SELECT ST_BuildArea(geom) AS geom FROM boundaries
@@ -83,19 +85,19 @@ WHERE w.odl IS NOT NULL
 load_dotenv()
 with psycopg.connect(host="127.0.0.1", user=os.environ["POSTGRES_USER"],
                      password=os.environ["POSTGRES_PASSWORD"], dbname=os.environ["POSTGRES_DB"]) as conn:
-    # woda do 200 m i poza zabudowaniami
     conn.execute(WODA)
     conn.execute(ZABUDOWA)
     conn.execute(LAS)
     conn.execute(PARKI)
     punkty = conn.execute(PUNKTY).fetchall()
 
-    # nachylenie
-    prog = 5  
+    # keep points with slope below 5 degrees
+    prog = 5
     with rasterio.open("data/slope_maramures.tif") as raster:
         nachylenia = [v[0] for v in raster.sample([(x, y) for x, y, _ in punkty])]
     plaskie = [(x, y, odl) for (x, y, odl), n in zip(punkty, nachylenia) if n < prog]
 
+    # keep the point closest to water in each ~5 km2 grid cell
     wybrane = {}
     for x, y, odl in plaskie:
         kwadrat = (x // 2236, y // 2236)

@@ -1,44 +1,43 @@
-name: trail-strider                      # nazwa projektu - prefiks kontenerów i wolumenów
+name: trail-strider                      # project name, used as prefix for containers and volumes
 
 services:
   db:
-    #image: postgis/postgis:18-3.6        # stała wersja, nie "latest" - wszyscy mają to samo 
-    image: postgis/postgis:18-3.6@sha256:60f6ad1d21ea86a67d47780b9a0d1e1d200500f62b19293fa834d0dea80b8677   # przypięty skrót = dokładnie ta kompilacja
+    # postgis/postgis:18-3.6, pinned by digest so everyone runs the exact same build
+    image: postgis/postgis:18-3.6@sha256:60f6ad1d21ea86a67d47780b9a0d1e1d200500f62b19293fa834d0dea80b8677
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}    # wartości z pliku .env
+      POSTGRES_USER: ${POSTGRES_USER}    # values from .env
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "127.0.0.1:5432:5432"            # tylko z tego komputera, nie z sieci (lewa strona = localhost, prawa strona = kontener)
+      - "127.0.0.1:5432:5432"            # localhost only, not exposed to the network (host:container)
     volumes:
-      - pgdata:/var/lib/postgresql       # dane bazy przeżyją usunięcie kontenera
-    healthcheck:                         # Docker co 10 s sprawdza, czy baza przyjmuje połączenia
+      - pgdata:/var/lib/postgresql       # named volume, data survives container removal
+    healthcheck:                         # checks every 10 s whether the database accepts connections
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
-      interval: 10s                      # co ile sprawdzać
-      timeout: 5s                        # dłużej = porażka
-      retries: 5                         # tyle porażek z rzędu = unhealthy
-      start_period: 30s                  # czas na rozruch: porażki się nie liczą
+      interval: 10s
+      timeout: 5s
+      retries: 5                         # consecutive failures before unhealthy
+      start_period: 30s                  # startup grace period, failures are not counted
 
   osm2pgsql:
-    #image: iboates/osm2pgsql:2.3.1       # przypięta wersja
-    image: iboates/osm2pgsql:2.3.1@sha256:6548a1e2492e08fa0d5ce987d382ad57c4b21c8a94ff00017c6109770a061b79   # przypięty skrót = dokładnie ta kompilacja
-    profiles: ["tools"]                  # NIE startuje przy "docker compose up" - tylko na żądanie
+    # iboates/osm2pgsql:2.3.1, pinned by digest
+    image: iboates/osm2pgsql:2.3.1@sha256:6548a1e2492e08fa0d5ce987d382ad57c4b21c8a94ff00017c6109770a061b79
+    profiles: ["tools"]                  # not started by "docker compose up", run on demand only
     depends_on:
       - db
     environment:
-      PGHOST: db                         # adres bazy = nazwa usługi w sieci projektu
+      PGHOST: db                         # database host = service name on the compose network
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
     volumes:
-      - ./data:/data:ro                  # pliki PBF widoczne w kontenerze jako /data
-      #- ./osm2pgsql:/config:ro           # konfiguracje Lua widoczne jako /config (stara struktura, do usuniecia)
-      - ./db/osm2pgsql:/config:ro        # konfiguracje Lua widoczne jako /config (tylko odczyt)
+      - ./data:/data:ro                  # PBF files
+      - ./db/osm2pgsql:/config:ro        # Lua import styles
   brouter:
-    image: ghcr.io/abrensch/brouter:nightly # brouter ready image from git
+    image: ghcr.io/abrensch/brouter:nightly
     restart: unless-stopped
     ports:
-      - "127.0.0.1:17777:17777"             # localhost not web, default http port for BRouter
+      - "127.0.0.1:17777:17777"            # localhost only, default BRouter HTTP port
     volumes:
       - type: bind
         source: ./routing/segments4
@@ -47,65 +46,65 @@ services:
     environment:
       MAXTHREADS: "8"
       JAVA_OPTS: "-Xmx2G -Xms1G -DmaxRunningTime=10 -DuseRFCMimeType=false"
-    # brouter config parameters based on: 
+    # BRouter settings based on:
     # https://github.com/abrensch/brouter/blob/master/README.md
     # https://zod.github.io/brouter/developers/docker_guide.html
   backend:
-    build: ./backend                     # obraz budowany z backend/Dockerfile
-    command: ["fastapi", "run", "app/main.py", "--port", "8000", "--reload"]   # jak CMD Dockerfile + przeładowanie (tylko do pracy lokalnej)
+    build: ./backend
+    command: ["fastapi", "run", "app/main.py", "--port", "8000", "--reload"]   # Dockerfile CMD + auto-reload (local development only)
     ports:
-      - "127.0.0.1:8000:8000"            # tylko z tego komputera
+      - "127.0.0.1:8000:8000"            # localhost only
     volumes:
-      - ./backend/app:/code/app:ro       # kod z repo widoczny w kontenerze (tylko odczyt)
+      - ./backend/app:/code/app:ro       # source mounted read-only for --reload
     environment:
-      PGHOST: db                         # adres bazy = nazwa usługi w sieci projektu
+      PGHOST: db                         # database host = service name on the compose network
       PGPORT: "5432"
-      PGDATABASE: ${POSTGRES_DB}         # wartości z pliku .env
+      PGDATABASE: ${POSTGRES_DB}         # values from .env
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      ROUTING_URL: http://routing:8000   # adres routingu = nazwa usługi w sieci projektu
+      ROUTING_URL: http://routing:8000   # routing service on the compose network
     depends_on:
       db:
-        condition: service_healthy       # backend startuje dopiero, gdy baza jest (healthy)
+        condition: service_healthy
       routing:
-        condition: service_healthy      
-    healthcheck:                         # Docker co 30 s pyta /api/health z wnętrza kontenera
+        condition: service_healthy
+    healthcheck:                         # polls /api/health from inside the container
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
   routing:
-    build: ./routing                     # obraz budowany z routing/Dockerfile
-    command: ["fastapi", "run", "app/main.py", "--port", "8000", "--reload"]   # jak CMD + przeładowanie (tylko lokalnie)
+    build: ./routing
+    command: ["fastapi", "run", "app/main.py", "--port", "8000", "--reload"]   # Dockerfile CMD + auto-reload (local development only)
     ports:
-      - "127.0.0.1:8001:8000"            # localhost: 8001 → kontener: 8000
+      - "127.0.0.1:8001:8000"            # host 8001 -> container 8000
     volumes:
-      - ./routing/app:/code/app:ro       # kod z repo widoczny w kontenerze (tylko odczyt)
+      - ./routing/app:/code/app:ro       # source mounted read-only for --reload
     environment:
-      BROUTER_URL: http://brouter:17777/brouter   # BRouter po nazwie usługi w sieci projektu
+      BROUTER_URL: http://brouter:17777/brouter
     depends_on:
-      - brouter                          # krótka forma: brouter nie ma healthchecku
-    healthcheck:                         # Docker co 30 s pyta /health z wnętrza kontenera
+      - brouter                          # short form: brouter has no healthcheck
+    healthcheck:                         # polls /health from inside the container
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
   martin:
-    #image: ghcr.io/maplibre/martin:1.16.1    # przypięta wersja
-    image: ghcr.io/maplibre/martin:1.16.1@sha256:59902019bf9038926ff0c71174237d6852e64c457830a6349abe7090be8818ca   # przypięty skrót = dokładnie ta kompilacja
-    command: ["--config", "/map/martin.yaml"]   # co serwować: opisuje plik map/martin.yaml
+    # ghcr.io/maplibre/martin:1.16.1, pinned by digest
+    image: ghcr.io/maplibre/martin:1.16.1@sha256:59902019bf9038926ff0c71174237d6852e64c457830a6349abe7090be8818ca
+    command: ["--config", "/map/martin.yaml"]   # sources to serve are listed in map/martin.yaml
     ports:
-      - "127.0.0.1:3000:3000"            # tylko z tego komputera
+      - "127.0.0.1:3000:3000"            # localhost only
     volumes:
-      - ./data/tiles:/tiles:ro           # pliki .mbtiles (tylko odczyt)
-      - ./map:/map:ro                    # konfiguracja Martina, styl, czcionki, ikony (tylko odczyt)
+      - ./data/tiles:/tiles:ro           # .mbtiles / .pmtiles files
+      - ./map:/map:ro                    # Martin config, style, fonts, sprites
     environment:
-      MARTIN_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}   # wartości z pliku .env
+      MARTIN_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}   # values from .env
     depends_on:
       db:
-        condition: service_healthy       # Martin startuje dopiero, gdy baza jest (healthy)
+        condition: service_healthy
   frontend:
     build: ./frontend
     container_name: trail-strider-frontend-1
@@ -120,7 +119,7 @@ services:
       backend:
         condition: service_healthy
       martin:
-        condition: service_healthy       # mapa w przeglądarce pobiera styl i kafle z Martina
+        condition: service_healthy       # the map loads its style and tiles from Martin
     restart: unless-stopped
 
 volumes:

@@ -11,7 +11,7 @@ from app.db import engine
 from app.lodgings import lodgings_near_route
 from app.parks import parks_on_route
 from app.places import search_places as search_places_in_database
-from app.routing_client import get_route, get_route_FIXME, get_lodgings
+from app.routing_client import get_route, get_lodgings
 
 
 app = FastAPI(title="Trail-Strider API")
@@ -28,12 +28,6 @@ class RouteRequest(BaseModel):
     points: list[tuple[float, float]]       # [[lon, lat], ...]
     mode: Literal["m", "a"] = "m"           # m - manual, a - automatic
     profile_flag: Literal["w", "n"] = "n"   # w - off-trail, n - normal
-
-class RouteRequestFIXME(BaseModel):
-    points: list[tuple[float, float]]           # [[lon, lat], ...]
-    mode: Literal["m", "a"] = "m"               # m - manual, a - automatic
-    profile_flag: Literal["w", "n"] = "n"       # w - off-trail, n - normal
-    buffer_m: int = Field(1000, ge=0, le=5000)  # noclegi do tej odległości od trasy [m]
 
 class PlanRequest(BaseModel):
     path: dict[str, Any]    # GeoJSON from /api/route
@@ -114,22 +108,6 @@ def plan_route(req: RouteRequest):
     return route
 
 
-@app.post("/api/route/FIXME")   # TODO: obsluga noclegow bedzie w innym endpoincie, do ktorego front zadaje zapytanie chcac wyznaczenie podzialu na dni, niezalezne od samej trasy /api/route
-def plan_route_FIXME(req: RouteRequestFIXME):
-    route = get_route(req.points, req.mode, req.profile_flag)
-    try:
-        geojson = route.get("route") or route["json"]  # nowy format ("route") albo dotychczasowy ("json")
-        geometry = geojson["features"][0]["geometry"]
-    except (KeyError, IndexError, TypeError, AttributeError):
-        raise HTTPException(status_code=502, detail="invalid route from routing service")
-    try:
-        route["lodgings"] = lodgings_near_route(geometry, req.buffer_m)
-    except OperationalError:
-        raise HTTPException(status_code=503, detail="database unavailable")
-    except ProgrammingError:   # np. brak tabeli app.noclegi
-        raise HTTPException(status_code=503, detail="lodgings unavailable: run db/sql/noclegi.sql")
-    return route
-
 def _route_geometry(geojson: dict) -> dict:
     try:
         return geojson["features"][0]["geometry"]
@@ -186,5 +164,5 @@ class ParksRequest(BaseModel):
 
 @app.post("/api/parks")
 def route_parks(req: ParksRequest):
-    """Parki narodowe, przez które przechodzi trasa."""
+    """Return the national parks the route passes through."""
     return parks_on_route(_route_geometry(req.path))

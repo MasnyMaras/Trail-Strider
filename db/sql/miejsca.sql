@@ -13,7 +13,7 @@ CREATE TABLE app.miejsca (
     geom geometry(Point, 3857) NOT NULL
 );
  
--- miejsca z OSM jako punkty
+-- Points of interest from OSM (lines and polygons reduced to a point)
 INSERT INTO app.miejsca (rodzaj, nazwa, wysokosc, osm_id, geom)
 SELECT
     CASE
@@ -25,7 +25,7 @@ SELECT
         WHEN tags->>'natural' = 'cave_entrance'                              THEN 'jaskinia'
     END,
     tags->>'name',
-    substring(tags->>'ele' from '^[0-9]+')::integer,   -- wysokość
+    substring(tags->>'ele' from '^[0-9]+')::integer,   -- elevation, leading digits of ele
     osm_id,
     geom
 FROM (
@@ -41,7 +41,7 @@ WHERE tags->>'natural' IN ('peak', 'saddle', 'valley', 'cave_entrance')
    OR tags->>'tourism' = 'viewpoint'
    OR tags->>'waterway' = 'waterfall';
  
--- w granicach regionów
+-- Keep only objects inside the supported regions
 CREATE TEMP TABLE t_regiony ON COMMIT DROP AS
 SELECT ST_BuildArea(geom) AS geom
 FROM boundaries

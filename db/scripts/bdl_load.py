@@ -10,33 +10,33 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
  
 KATALOG = Path("data/bdl")
-SCHEMAT = "bdl"       # osobno od danych OSM (schemat public)
-SRID = 3857           # ten sam układ co tabele OSM (db/osm2pgsql/generic.lua)
+SCHEMAT = "bdl"       # kept apart from OSM data (schema public)
+SRID = 3857           # same CRS as the OSM tables (db/osm2pgsql/generic.lua)
  
-# plik bez rozszerzenia = nazwa tabeli: typ geometrii
+# file name without extension = table name: geometry type
 TABELE = {
     "zanocuj_w_lesie": "MultiPolygon",
     "noclegi_powierzchniowe": "Point",
     "noclegi_kubaturowe": "Point",
 }
  
-# GeoJSON (EPSG:4326) -> geometria w układzie bazy
+# GeoJSON (EPSG:4326) -> database CRS
 GEOM = "ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326), {srid})"
  
  
 def zaladuj(conn: psycopg.Connection, nazwa: str, typ: str, opis: str) -> tuple[int, int, int]:
-    """Tworzy tabelę bdl.<nazwa> i wstawia obiekty. Zwraca (wstawione, bez geometrii, naprawione)."""
+    """Create table bdl.<nazwa> and load features. Return (inserted, without geometry, repaired)."""
     kolekcja = json.loads((KATALOG / f"{nazwa}.geojson").read_text(encoding="utf-8"))
     tabela = sql.Identifier(SCHEMAT, nazwa)
     geom = sql.SQL(GEOM).format(srid=sql.Literal(SRID))
     if typ == "MultiPolygon":
-        geom = sql.SQL("ST_Multi({})").format(geom)     # Polygon i MultiPolygon -> jeden typ
+        geom = sql.SQL("ST_Multi({})").format(geom)     # store Polygon and MultiPolygon as one type
  
     conn.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(tabela))
     conn.execute(sql.SQL("""
         CREATE TABLE {} (
             id    integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-            props jsonb NOT NULL,                       -- wszystkie atrybuty z BDL
+            props jsonb NOT NULL,                       -- all BDL attributes
             geom  geometry({}, {}) NOT NULL
         )""").format(tabela, sql.SQL(typ), sql.Literal(SRID)))
  
@@ -47,7 +47,7 @@ def zaladuj(conn: psycopg.Connection, nazwa: str, typ: str, opis: str) -> tuple[
         cur.executemany(
             sql.SQL("INSERT INTO {} (props, geom) VALUES (%s, {})").format(tabela, geom), wiersze)
  
-    # poligony z błędami (np. samoprzecięcia) psują zapytania przestrzenne - naprawiamy
+    # repair invalid polygons (e.g. self-intersections), they break spatial queries
     naprawione = 0
     if typ == "MultiPolygon":
         naprawione = conn.execute(
@@ -71,7 +71,7 @@ def main() -> int:
         return 1
     raport = json.loads(raport_plik.read_text(encoding="utf-8"))
  
-    # --- Połączenie z bazą: dane logowania z .env (hasło nie jest w kodzie) ---
+    # credentials come from .env
     load_dotenv()
     with psycopg.connect(
         host="127.0.0.1", port=5432,
